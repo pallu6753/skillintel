@@ -1,25 +1,26 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { StatCard } from "@/components/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useDataset } from "@/hooks/use-dataset";
-import { useAuth } from "@/lib/auth-context";
+import { usePlacementStore } from "@/lib/placement-store";
 import { DashboardBanner } from "@/components/DashboardBanner";
-import { Users, AlertTriangle, TrendingUp, BookOpen, Search, GraduationCap, FileText } from "lucide-react";
+import { AcademicPlacementBridgeCard } from "@/components/AcademicPlacementBridgeCard";
+import { Users, AlertTriangle, BookOpen, Search, GraduationCap, FileText } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function FacultyDashboard() {
-  const { user } = useAuth();
   const { data, isLoading } = useDataset();
+  const { drives } = usePlacementStore();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const perPage = 20;
-
-  console.log("User Role:", user?.role);
 
   if (isLoading || !data) {
     return (
@@ -35,18 +36,20 @@ export default function FacultyDashboard() {
   }
 
   const { students, departmentStats } = data;
+  const totalCount = students.length;
   const atRisk = students.filter((s) => s.riskStatus === "at-risk");
-  const avgGpa = (students.reduce((a, s) => a + s.gpa, 0) / students.length).toFixed(2);
-  const avgAttendance = (students.reduce((a, s) => a + s.attendance, 0) / students.length).toFixed(0);
-  const avgResumeScore = (students.reduce((a, s) => a + s.resumeScore, 0) / students.length).toFixed(0);
-
-  console.log("Faculty Data Loaded:", students.length, "students");
+  const readyCount = students.filter((s) => s.jobReadyScore >= 70).length;
+  const openDrivesCount = drives.filter((d) => d.status === "open").length;
+  const avgGpa = totalCount > 0 ? (students.reduce((a, s) => a + s.gpa, 0) / totalCount).toFixed(2) : "0.00";
+  const avgResumeScore = totalCount > 0 ? (students.reduce((a, s) => a + s.resumeScore, 0) / totalCount).toFixed(0) : "0";
+  const atRiskPercent = totalCount > 0 ? ((atRisk.length / totalCount) * 100).toFixed(0) : "0";
+  const isTenPointScale = students.some((s) => s.gpa > 4);
 
   const filtered = students.filter(
     (s) => s.name.toLowerCase().includes(search.toLowerCase()) || s.department.toLowerCase().includes(search.toLowerCase())
   );
   const paged = filtered.slice(page * perPage, (page + 1) * perPage);
-  const totalPages = Math.ceil(filtered.length / perPage);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
 
   return (
     <DashboardLayout>
@@ -54,15 +57,39 @@ export default function FacultyDashboard() {
         <DashboardBanner
           icon={Users}
           title="Faculty Dashboard"
-          description="Monitor student performance, identify at-risk students, and track academic trends across departments."
+          description="Monitor student performance, curate academic study materials, and intervene early before placement drives open."
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Link to="/academic-hub">
+                <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                  <BookOpen className="h-3.5 w-3.5" /> Curate Academic Hub
+                </Button>
+              </Link>
+              <Link to="/at-risk">
+                <Button size="sm" className="gap-1.5 text-xs">
+                  <AlertTriangle className="h-3.5 w-3.5" /> Triage At-Risk ({atRisk.length})
+                </Button>
+              </Link>
+            </div>
+          }
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard title="Total Students" value={students.length} icon={Users} />
+          <StatCard title="Total Students" value={totalCount} icon={Users} />
           <StatCard title="Average GPA" value={avgGpa} icon={GraduationCap} />
-          <StatCard title="At-Risk Students" value={atRisk.length} icon={AlertTriangle} subtitle={`${((atRisk.length / students.length) * 100).toFixed(0)}% of total`} />
+          <StatCard title="At-Risk Students" value={atRisk.length} icon={AlertTriangle} subtitle={`${atRiskPercent}% of total`} />
           <StatCard title="Avg Resume Score" value={`${avgResumeScore}%`} icon={FileText} />
         </div>
+
+        <AcademicPlacementBridgeCard
+          activeRole="faculty"
+          metrics={{
+            totalStudents: totalCount,
+            atRiskStudents: atRisk.length,
+            placementReadyStudents: readyCount,
+            openDrives: openDrivesCount,
+          }}
+        />
 
         <div className="grid lg:grid-cols-2 gap-6">
           <Card>
@@ -112,11 +139,18 @@ export default function FacultyDashboard() {
           <CardHeader><CardTitle className="font-display text-lg">Student Performance Overview</CardTitle></CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-              {[
-                { label: "High Performers (GPA ≥ 3.5)", count: students.filter(s => s.gpa >= 3.5).length, variant: "default" as const },
-                { label: "Average (GPA 2.5-3.5)", count: students.filter(s => s.gpa >= 2.5 && s.gpa < 3.5).length, variant: "secondary" as const },
-                { label: "Needs Support (GPA < 2.5)", count: students.filter(s => s.gpa < 2.5).length, variant: "destructive" as const },
-              ].map((g) => (
+              {(isTenPointScale
+                ? [
+                    { label: "High Performers (CGPA ≥ 8.0)", count: students.filter((s) => s.gpa >= 8.0).length, variant: "default" as const },
+                    { label: "Average (CGPA 6.0–8.0)", count: students.filter((s) => s.gpa >= 6.0 && s.gpa < 8.0).length, variant: "secondary" as const },
+                    { label: "Needs Support (CGPA < 6.0)", count: students.filter((s) => s.gpa < 6.0).length, variant: "destructive" as const },
+                  ]
+                : [
+                    { label: "High Performers (GPA ≥ 3.5)", count: students.filter((s) => s.gpa >= 3.5).length, variant: "default" as const },
+                    { label: "Average (GPA 2.5–3.5)", count: students.filter((s) => s.gpa >= 2.5 && s.gpa < 3.5).length, variant: "secondary" as const },
+                    { label: "Needs Support (GPA < 2.5)", count: students.filter((s) => s.gpa < 2.5).length, variant: "destructive" as const },
+                  ]
+              ).map((g) => (
                 <div key={g.label} className="p-4 rounded-lg border text-center">
                   <p className="text-2xl font-display font-bold">{g.count}</p>
                   <Badge variant={g.variant} className="mt-1">{g.label}</Badge>

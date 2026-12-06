@@ -58,6 +58,306 @@ export type Database = {
           },
         ]
       }
+      career_assessments: {
+        Row: {
+          assessed_at: string
+          assessment_type: string
+          breakdown: Json
+          career_stage: Database["public"]["Enums"]["career_stage"]
+          id: string
+          max_score: number
+          score: number
+          user_id: string
+        }
+        Insert: {
+          assessed_at?: string
+          assessment_type?: string
+          breakdown?: Json
+          career_stage: Database["public"]["Enums"]["career_stage"]
+          id?: string
+          max_score?: number
+          score?: number
+          user_id: string
+        }
+        Update: {
+          assessed_at?: string
+          assessment_type?: string
+          breakdown?: Json
+          career_stage?: Database["public"]["Enums"]["career_stage"]
+          id?: string
+          max_score?: number
+          score?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      career_preferences: {
+        Row: {
+          created_at: string
+          employment_types: string[]
+          expected_salary_max: number | null
+          expected_salary_min: number | null
+          id: string
+          notice_period_days: number | null
+          preferred_industries: string[]
+          preferred_locations: string[]
+          preferred_roles: string[]
+          salary_currency: string | null
+          updated_at: string
+          user_id: string
+          work_arrangements: string[]
+        }
+        Insert: {
+          created_at?: string
+          employment_types?: string[]
+          expected_salary_max?: number | null
+          expected_salary_min?: number | null
+          id?: string
+          notice_period_days?: number | null
+          preferred_industries?: string[]
+          preferred_locations?: string[]
+          preferred_roles?: string[]
+          salary_currency?: string | null
+          updated_at?: string
+          user_id: string
+          work_arrangements?: string[]
+        }
+        Update: {
+          created_at?: string
+          employment_types?: string[]
+          expected_salary_max?: number | null
+          expected_salary_min?: number | null
+          id?: string
+          notice_period_days?: number | null
+          preferred_industries?: string[]
+          preferred_locations?: string[]
+          preferred_roles?: string[]
+          salary_currency?: string | null
+          updated_at?: string
+          user_id?: string
+          work_arrangements?: string[]
+        }
+        Relationships: []
+      }
+      career_profiles: {
+        Row: {
+          achievements: string[]
+          assessment_scores: Json
+          ats_score: number | null
+          career_goals: string | null
+          career_stage: Database["public"]["Enums"]["career_stage"]
+          certifications: string[]
+          college_or_university: string | null
+          created_at: string
+          current_company: string | null
+          current_designation: string | null
+          employment_status: string | null
+          full_name: string
+          graduation_degree: string | null
+          graduation_year: number | null
+          headline: string | null
+          id: string
+          industry: string | null
+          internship_experience: Json
+          location: string | null
+          onboarding_completed: boolean
+          phone: string | null
+          projects: Json
+          resume_file_name: string | null
+          resume_text: string | null
+          soft_skills: string[]
+          specialization: string | null
+          technical_skills: string[]
+          total_experience_years: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          achievements?: string[]
+          assessment_scores?: Json
+          ats_score?: number | null
+          career_goals?: string | null
+          career_stage?: Database["public"]["Enums"]["career_stage"]
+          certifications?: string[]
+          college_or_university?: string | null
+          created_at?: string
+          current_company?: string | null
+          current_designation?: string | null
+          employment_status?: string | null
+          full_name: string
+          graduation_degree?: string | null
+          graduation_year?: number | null
+          headline?: string | null
+          id?: string
+          industry?: string | null
+          internship_experience?: Json
+          location?: string | null
+          onboarding_completed?: boolean
+          phone?: string | null
+          projects?: Json
+          resume_file_name?: string | null
+          resume_text?: string | null
+          soft_skills?: string[]
+          specialization?: string | null
+          technical_skills?: string[]
+          total_experience_years?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          achievements?: string[]
+          assessment_scores?: Json
+          ats_score?: number | null
+          career_goals?: string | null
+          career_stage?: Database["public"]["Enums"]["career_stage"]
+          certifications?: string[]
+          college_or_university?: string | null
+          created_at?: string
+          current_company?: string | null
+          current_designation?: string | null
+          employment_status?: string | null
+          full_name?: string
+          graduation_degree?: string | null
+          graduation_year?: number | null
+          headline?: string | null
+          id?: string
+          industry?: string | null
+          internship_experience?: Json
+          location?: string | null
+          onboarding_completed?: boolean
+          phone?: string | null
+          projects?: Json
+          resume_file_name?: string | null
+          resume_text?: string | null
+          soft_skills?: string[]
+          specialization?: string | null
+          technical_skills?: string[]
+          total_experience_years?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      education_records: {
+        Row: {
+          created_at: string
+          degree: string
+          end_year: number | null
+          field_of_study: string | null
+          grade: string | null
+          id: string
+          institution: string
+          is_current: boolean
+          start_year: number | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          degree: string
+          end_year?: number | null
+          field_of_study?: string | null
+          grade?: string | null
+          id?: string
+          institution: string
+          is_current?: boolean
+          start_year?: number | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          degree?: string
+          end_year?: number | null
+          field_of_study?: string | null
+          grade?: string | null
+          id?: string
+          institution?: string
+          is_current?: boolean
+          start_year?: number | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      learning_roadmaps: {
+        Row: {
+          career_stage: Database["public"]["Enums"]["career_stage"]
+          created_at: string
+          id: string
+          milestones: Json
+          missing_skills: string[]
+          target_role: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          career_stage: Database["public"]["Enums"]["career_stage"]
+          created_at?: string
+          id?: string
+          milestones?: Json
+          missing_skills?: string[]
+          target_role: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          career_stage?: Database["public"]["Enums"]["career_stage"]
+          created_at?: string
+          id?: string
+          milestones?: Json
+          missing_skills?: string[]
+          target_role?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      professional_experience: {
+        Row: {
+          achievements: string[]
+          company: string | null
+          created_at: string
+          designation: string
+          employment_type: string | null
+          end_date: string | null
+          id: string
+          industry: string | null
+          is_current: boolean
+          responsibilities: string | null
+          skills_used: string[]
+          start_date: string | null
+          user_id: string
+        }
+        Insert: {
+          achievements?: string[]
+          company?: string | null
+          created_at?: string
+          designation: string
+          employment_type?: string | null
+          end_date?: string | null
+          id?: string
+          industry?: string | null
+          is_current?: boolean
+          responsibilities?: string | null
+          skills_used?: string[]
+          start_date?: string | null
+          user_id: string
+        }
+        Update: {
+          achievements?: string[]
+          company?: string | null
+          created_at?: string
+          designation?: string
+          employment_type?: string | null
+          end_date?: string | null
+          id?: string
+          industry?: string | null
+          is_current?: boolean
+          responsibilities?: string | null
+          skills_used?: string[]
+          start_date?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       coding_scores: {
         Row: {
           created_at: string
@@ -582,7 +882,8 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "student" | "faculty" | "placement" | "admin"
+      app_role: "student" | "faculty" | "placement" | "admin" | "job_seeker"
+      career_stage: "student" | "fresher" | "professional"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -710,7 +1011,8 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["student", "faculty", "placement", "admin"],
+      app_role: ["student", "faculty", "placement", "admin", "job_seeker"],
+      career_stage: ["student", "fresher", "professional"],
     },
   },
 } as const

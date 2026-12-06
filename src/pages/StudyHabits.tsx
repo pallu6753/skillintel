@@ -1,8 +1,13 @@
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/lib/auth-context";
+import { computeStudyHubMetrics, type StudyHubMetrics } from "@/lib/academic/study-hub-service";
 import { studyHabits } from "@/lib/mock-data";
-import { FileText, Clock, Moon, Smartphone, Monitor, RotateCcw, ArrowRight } from "lucide-react";
+import { FileText, Clock, Moon, Smartphone, Monitor, ArrowRight, BookOpen, CheckCircle2 } from "lucide-react";
 
 const habits = [
   { label: "Daily Study Hours", value: studyHabits.dailyStudyHours, max: 10, icon: Clock, unit: "hrs" },
@@ -19,16 +24,61 @@ const recommendations = [
 ];
 
 export default function StudyHabits() {
+  const { user } = useAuth();
+  const userId = user?.id || "current";
+  const [hubMetrics, setHubMetrics] = useState<StudyHubMetrics>(() =>
+    computeStudyHubMetrics(userId)
+  );
+
+  useEffect(() => {
+    const sync = () => setHubMetrics(computeStudyHubMetrics(userId));
+    sync();
+    window.addEventListener("skillintel_study_hub_updated", sync);
+    return () => window.removeEventListener("skillintel_study_hub_updated", sync);
+  }, [userId]);
+
   return (
     <DashboardLayout>
       <div className="max-w-3xl mx-auto space-y-6">
-        <div className="flex items-center gap-3">
-          <FileText className="h-6 w-6 text-primary" />
-          <div>
-            <h1 className="font-display text-2xl font-bold">Study Habits</h1>
-            <p className="text-muted-foreground text-sm">Track and improve your daily study patterns</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <FileText className="h-6 w-6 text-primary" />
+            <div>
+              <h1 className="font-display text-2xl font-bold">Study Habits &amp; Consistency</h1>
+              <p className="text-muted-foreground text-sm">
+                Track daily study patterns alongside Academic Study Hub subject &amp; PYQ reviews
+              </p>
+            </div>
           </div>
+          <Link to="/academic-hub">
+            <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+              <BookOpen className="h-3.5 w-3.5" /> Open Academic Study Hub
+            </Button>
+          </Link>
         </div>
+
+        {/* Live Academic Study Hub Sync Card */}
+        <Card className="border-primary/25 bg-primary/[0.03]">
+          <CardHeader className="pb-2">
+            <CardTitle className="font-display text-base flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-primary" /> Academic Study Hub Consistency
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Live progress across Subjects, PYQs, and Study Guides marked reviewed in the hub
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span>
+                <strong>{hubMetrics.subjectsReviewed}/{hubMetrics.totalSubjects}</strong> Subjects •{" "}
+                <strong>{hubMetrics.pyqsReviewed}/{hubMetrics.totalPyqs}</strong> PYQs •{" "}
+                <strong>{hubMetrics.notesReviewed}/{hubMetrics.totalNotes}</strong> Notes
+              </span>
+              <span className="font-bold text-primary">{hubMetrics.consistencyPercent}%</span>
+            </div>
+            <Progress value={hubMetrics.consistencyPercent} className="h-2" />
+          </CardContent>
+        </Card>
 
         <div className="grid sm:grid-cols-2 gap-4">
           {habits.map((h) => (

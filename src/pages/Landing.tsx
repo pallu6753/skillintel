@@ -2,10 +2,13 @@ import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { AnimatedBackground } from "@/components/AnimatedBackground";
+import { SkillIntelLogo } from "@/components/SkillIntelLogo";
+import { useAuth } from "@/lib/auth-context";
+import { getDashboardPathForUser } from "@/lib/career-stage";
 import {
   GraduationCap, Brain, BarChart3, Target, Users, BookOpen,
   TrendingUp, FileText, ArrowRight, Bot, Code2, Mic, Search,
-  Sparkles, Zap, Shield,
+  Sparkles, Zap, Shield, UserCheck, Briefcase,
 } from "lucide-react";
 
 const features = [
@@ -33,6 +36,9 @@ const fadeUp = {
 };
 
 export default function Landing() {
+  const { user, isAuthenticated } = useAuth();
+  const dashboardPath = getDashboardPathForUser(user);
+
   return (
     <div className="min-h-screen bg-[hsl(210,50%,4%)] text-[hsl(195,20%,92%)] relative overflow-hidden">
       <AnimatedBackground />
@@ -47,19 +53,24 @@ export default function Landing() {
       {/* Header */}
       <header className="relative z-10 border-b border-[hsl(210,30%,14%)] bg-[hsl(210,50%,4%/0.8)] backdrop-blur-xl sticky top-0">
         <div className="container flex h-16 items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-[hsl(192,80%,50%)] to-[hsl(172,66%,45%)]">
-              <GraduationCap className="h-5 w-5 text-white" />
-            </div>
-            <span className="font-display text-xl font-bold bg-gradient-to-r from-[hsl(192,80%,60%)] to-[hsl(172,66%,55%)] bg-clip-text text-transparent">
-              SkillIntel
-            </span>
-          </div>
-          <Link to="/login">
-            <Button className="bg-gradient-to-r from-[hsl(192,80%,45%)] to-[hsl(172,66%,42%)] text-white border-0 hover:opacity-90">
-              Sign In <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
+          <Link to="/" className="inline-flex items-center">
+            <SkillIntelLogo variant="lockup" size="md" showTagline />
           </Link>
+          <div className="flex items-center gap-2">
+            {isAuthenticated && user ? (
+              <Link to={dashboardPath}>
+                <Button className="bg-gradient-to-r from-[hsl(192,80%,45%)] to-[hsl(172,66%,42%)] text-white border-0 hover:opacity-90">
+                  Go to Dashboard <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+              </Link>
+            ) : (
+              <Link to="/login">
+                <Button className="bg-gradient-to-r from-[hsl(192,80%,45%)] to-[hsl(172,66%,42%)] text-white border-0 hover:opacity-90">
+                  Sign In <ArrowRight className="ml-2 h-4 w-4" />
+                </Button>
+              </Link>
+            )}
+          </div>
         </div>
       </header>
 
@@ -77,33 +88,33 @@ export default function Landing() {
             transition={{ delay: 0.2, duration: 0.5 }}
             className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[hsl(192,80%,50%/0.1)] border border-[hsl(192,80%,50%/0.2)] text-[hsl(192,80%,60%)] text-sm font-medium mb-8"
           >
-            <Sparkles className="h-4 w-4" /> AI-Driven Student Career Platform
+            <Sparkles className="h-4 w-4" /> Unified Career & Talent Intelligence Platform
           </motion.div>
 
           <h1 className="font-display text-4xl md:text-6xl lg:text-7xl font-bold leading-[1.1] tracking-tight">
-            Your AI-Powered{" "}
+            From Skills to{" "}
             <span className="bg-gradient-to-r from-[hsl(192,80%,55%)] via-[hsl(172,66%,50%)] to-[hsl(192,80%,55%)] bg-clip-text text-transparent">
-              Career Intelligence
+              Opportunities.
             </span>{" "}
-            Platform
+            From Learning to Growth.
           </h1>
 
           <p className="mt-6 text-lg md:text-xl text-[hsl(210,15%,55%)] max-w-2xl mx-auto leading-relaxed">
-            Analyze skills, predict job readiness, practice coding, simulate interviews,
-            and discover career paths — all powered by intelligent analytics.
+            Tailored AI readiness, verified job intelligence, resume optimization, and career analytics for
+            College Students, Freshers, and Working Professionals.
           </p>
 
           <div className="mt-10 flex flex-wrap gap-4 justify-center">
-            <Link to="/login">
+            <Link to="/onboarding">
               <Button size="lg" className="text-base px-8 bg-gradient-to-r from-[hsl(192,80%,45%)] to-[hsl(172,66%,42%)] text-white border-0 hover:opacity-90 shadow-[0_0_30px_hsl(192,80%,50%/0.3)]">
-                <Zap className="mr-2 h-5 w-5" /> Get Started Free
+                <Zap className="mr-2 h-5 w-5" /> Start Guided Onboarding
               </Button>
             </Link>
-            <a href="#features">
+            <Link to="/login">
               <Button size="lg" variant="outline" className="text-base px-8 border-[hsl(210,30%,20%)] bg-transparent text-[hsl(195,20%,80%)] hover:bg-[hsl(210,30%,12%)]">
-                Explore Features
+                Sign In / Demo Access
               </Button>
-            </a>
+            </Link>
           </div>
         </motion.div>
 
@@ -186,12 +197,14 @@ export default function Landing() {
             <p className="text-[hsl(210,15%,50%)] max-w-md mx-auto mb-8">
               Experience role-based dashboards without signing up. Click any role below.
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 max-w-5xl mx-auto">
               {[
-                { role: "student", icon: GraduationCap, label: "Student", desc: "Skills & career tracking" },
+                { role: "student", icon: GraduationCap, label: "Student", desc: "Campus & skills" },
+                { role: "fresher", icon: UserCheck, label: "Fresher", desc: "First-job readiness" },
+                { role: "professional", icon: Briefcase, label: "Professional", desc: "Career growth & switch" },
                 { role: "faculty", icon: BookOpen, label: "Faculty", desc: "Student monitoring" },
-                { role: "admin", icon: Shield, label: "Admin", desc: "System management" },
                 { role: "placement", icon: BarChart3, label: "Placement", desc: "Recruitment analytics" },
+                { role: "admin", icon: Shield, label: "Admin", desc: "System management" },
               ].map((d) => (
                 <Link key={d.role} to={`/login?demo=${d.role}`}>
                   <motion.div

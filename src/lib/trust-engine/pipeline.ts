@@ -1,16 +1,16 @@
-import { RawJobRecord } from './types';
+import { RawJobRecord, CleanedJobRecord, ProcessingResult } from './types';
 import { validateJob } from './validation';
 import { cleanAndNormalizeJob } from './cleaning';
 import { detectDuplicates } from './deduplication';
 import { calculateTrustScore } from './scoring';
 
 export async function processJobRecord(
-  rawJob: RawJobRecord, 
-  existingJobs: any[], 
+  rawJob: RawJobRecord,
+  existingJobs: CleanedJobRecord[],
   sourceReliability: number = 50,
   evidenceScore: number = 0,
   anomalyScore: number = 0
-) {
+): Promise<ProcessingResult> {
   // 1. Validate
   const validation = validateJob(rawJob);
   if (validation.status === 'INVALID') {

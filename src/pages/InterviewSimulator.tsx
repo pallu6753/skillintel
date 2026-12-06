@@ -13,6 +13,7 @@ import {
   type EvaluationResult,
 } from "@/lib/interview-questions";
 import { useAuth } from "@/lib/auth-context";
+import { syncAssessmentResult } from "@/lib/assessment-sync";
 import { cn } from "@/lib/utils";
 import {
   Mic, Send, RotateCcw, CheckCircle2, AlertCircle, MessageSquare,
@@ -121,7 +122,40 @@ export default function InterviewSimulator() {
       } catch (e) {
         console.warn("Session storage failed", e);
       }
-      toast.success("Practice session completed and saved to your history!");
+
+      if (user) {
+        void syncAssessmentResult({
+          userId: user.id,
+          role: user.role,
+          careerStage: user.careerStage,
+          email: user.email,
+          name: user.name,
+          domain: "interview",
+          score: overall,
+          attemptId: newSession.id,
+          breakdown: {
+            interviewType,
+            totalScore: tScore,
+            maxTotal: mScore,
+            questionCount: newResults.length,
+          },
+        })
+          .then((res) => {
+            if (res.synced) {
+              toast.success(
+                res.persistedToCloud
+                  ? "Interview score saved and synchronized with Career Readiness."
+                  : "Interview score saved locally and synchronized with Career Readiness."
+              );
+            }
+          })
+          .catch((err) => {
+            console.warn("Interview readiness sync failed:", err);
+            toast.warning("Session saved locally, but readiness score sync failed.");
+          });
+      } else {
+        toast.success("Practice session completed and saved to your history!");
+      }
     }
   };
 
@@ -418,7 +452,7 @@ export default function InterviewSimulator() {
           </div>
         </div>
 
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v === "history" ? "history" : "practice")} className="w-full">
           <TabsList className="grid w-full grid-cols-2 max-w-xs">
             <TabsTrigger value="practice" className="gap-2">
               <Mic className="h-4 w-4" /> Start Practice

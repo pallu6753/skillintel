@@ -1,11 +1,10 @@
 import { getDemoJobs, fetchJobsFromAdzuna } from './source/adapter';
 import { processJobRecord } from './pipeline';
-import { persistRawJob, persistProcessingResult } from './db-service';
-import { RawJobRecord } from './types';
+import { persistRawJob, persistProcessingResult, saveLocalPipelineLogs } from './db-service';
+import { CleanedJobRecord, PipelineLogEntry, RawJobRecord } from './types';
 
 /**
- * Executes the full Trust Engine pipeline and PERSISTS all stages to Supabase.
- * This is the real pipeline replacing the in-memory demo.
+ * Executes the full Trust Engine pipeline and persists all stages to Supabase & local telemetry cache.
  */
 export async function runAndPersistPipeline(useLiveApi: boolean = false) {
   let rawJobs: RawJobRecord[] = [];
@@ -16,10 +15,10 @@ export async function runAndPersistPipeline(useLiveApi: boolean = false) {
     const appId = import.meta.env.VITE_ADZUNA_APP_ID;
     const appKey = import.meta.env.VITE_ADZUNA_APP_KEY;
     if (appId && appKey) {
-        rawJobs = await fetchJobsFromAdzuna(appId, appKey, 'Data Scientist');
+      rawJobs = await fetchJobsFromAdzuna(appId, appKey, 'Data Scientist');
     } else {
-        console.warn("No Adzuna API keys found. Falling back to explicitly marked demo data.");
-        rawJobs = getDemoJobs();
+      console.warn("No Adzuna API keys found. Falling back to explicitly marked demo data.");
+      rawJobs = getDemoJobs();
     }
   } else {
     rawJobs = getDemoJobs();
@@ -31,23 +30,33 @@ export async function runAndPersistPipeline(useLiveApi: boolean = false) {
   }
 
   // 2. Processing Phase
-  const existingJobs: any[] = []; // In a real backend, we'd query existing canonical jobs from DB here
-  
+  const existingJobs: CleanedJobRecord[] = [];
+  const logEntries: PipelineLogEntry[] = [];
+
   let processedCount = 0;
   for (const rawJob of rawJobs) {
     const result = await processJobRecord(rawJob, existingJobs, 80, 50, 0);
-    
+
     // 3. Persistence Phase - Save all pipeline results to DB (Lineage)
     await persistProcessingResult(rawJob.id, result);
 
-    if (result.status !== 'REJECTED') {
+    logEntries.push({
+      ...result,
+      rawJob,
+      processedAt: new Date().toISOString(),
+    });
+
+    if (result.status !== 'REJECTED' && result.cleaned) {
       existingJobs.push(result.cleaned);
     }
     processedCount++;
   }
 
+  saveLocalPipelineLogs(logEntries);
+
   return {
     processedCount,
-    message: `Successfully ingested and processed ${processedCount} records to Supabase.`
+    results: logEntries,
+    message: `Successfully processed ${processedCount} records through Trust Engine.`,
   };
 }

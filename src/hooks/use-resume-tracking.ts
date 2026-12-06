@@ -68,13 +68,14 @@ export function useResumeTracking() {
 
   useEffect(() => {
     if (!canRead) return;
+    const keyRoot = user?.profileId ?? user?.role;
     const channel = supabase
       .channel(`resume-progress-${user?.profileId ?? user?.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "resume_analyses" }, () => {
-        void queryClient.invalidateQueries({ queryKey: [...queryKey, "analyses"] });
+        void queryClient.invalidateQueries({ queryKey: ["resume-tracking", keyRoot, "analyses"] });
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "skill_progress" }, () => {
-        void queryClient.invalidateQueries({ queryKey: [...queryKey, "progress"] });
+        void queryClient.invalidateQueries({ queryKey: ["resume-tracking", keyRoot, "progress"] });
       })
       .subscribe();
     return () => {

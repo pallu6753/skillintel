@@ -44,6 +44,16 @@ import {
   StudentProfileData,
   SAMPLE_DATA_SCIENCE_RESUME,
 } from "@/lib/profile/student-profile-service";
+import {
+  loadCareerProfile,
+  type CareerProfileRecord,
+} from "@/lib/profile/career-profile-service";
+import {
+  calculateFresherReadiness,
+  calculateProfessionalReadiness,
+} from "@/lib/readiness-engines";
+import { discoverJobsForCareerProfile } from "@/lib/job-discovery/matching-engine";
+import { ExternalIntegrations } from "@/components/ExternalIntegrations";
 import { getAllConnectedSkills } from "@/lib/integrations/platform-integrations";
 import type { StudentFull } from "@/lib/data-loader";
 import { toast } from "sonner";
@@ -67,20 +77,40 @@ export default function CareerIntelligence() {
 
   const [expandedRole, setExpandedRole] = useState<string | null>(null);
   const [selectedTargetRole, setSelectedTargetRole] = useState<string>("all");
-  const [trustedJobs, setTrustedJobs] = useState<any[]>([]);
-  const [gapAnalysis, setGapAnalysis] = useState<any>(null);
+  const [trustedJobs, setTrustedJobs] = useState<Awaited<ReturnType<typeof fetchTrustedJobs>>>([]);
+  const [gapAnalysis, setGapAnalysis] = useState<ReturnType<typeof generateEvidenceBackedRecommendation> | null>(null);
   const [showLineage, setShowLineage] = useState<boolean>(false);
   const [isApplyingSample, setIsApplyingSample] = useState(false);
 
-  // Dynamic confirmed profile (reactive to resume uploads and platform syncs)
-  const [profileData, setProfileData] = useState<StudentProfileData>(() => getStudentProfile(userId));
+  const isJobSeeker = user?.role === "job_seeker";
+  const careerStage = user?.careerStage === "professional" ? "professional" : "fresher";
+  const [careerProfile, setCareerProfile] = useState<CareerProfileRecord | null>(null);
 
   useEffect(() => {
+    if (isJobSeeker && user) {
+      loadCareerProfile(user.id, careerStage, user.email, user.name).then(setCareerProfile);
+    }
+  }, [isJobSeeker, user, careerStage]);
+
+  // Dynamic confirmed profile (reactive to resume uploads and platform syncs)
+  const [profileData, setProfileData] = useState<StudentProfileData>(() => getStudentProfile(userId));
+  const [connectedSkills, setConnectedSkills] = useState(() => getAllConnectedSkills(userId));
+
+  useEffect(() => {
+    setProfileData(getStudentProfile(userId));
+    setConnectedSkills(getAllConnectedSkills(userId));
     const handleUpdate = () => {
       setProfileData(getStudentProfile(userId));
     };
+    const handleIntUpdate = () => {
+      setConnectedSkills(getAllConnectedSkills(userId));
+    };
     window.addEventListener("skillintel_profile_updated", handleUpdate);
-    return () => window.removeEventListener("skillintel_profile_updated", handleUpdate);
+    window.addEventListener("skillintel_integrations_updated", handleIntUpdate);
+    return () => {
+      window.removeEventListener("skillintel_profile_updated", handleUpdate);
+      window.removeEventListener("skillintel_integrations_updated", handleIntUpdate);
+    };
   }, [userId]);
 
   useEffect(() => {
@@ -105,8 +135,6 @@ export default function CareerIntelligence() {
     const fallbackStudent = data?.students?.find((s) => s.id === user?.profileId) || data?.students?.[0];
     const fullFromProfile = profileToStudentFull(profileData);
 
-    // Merge external connected skills (GitHub, HackerRank, LeetCode)
-    const connectedSkills = getAllConnectedSkills(userId);
     const mergedSkillMap = new Map<string, { name: string; level: "Beginner" | "Intermediate" | "Advanced" }>();
 
     // 1. Coursework / fallback skills
@@ -127,16 +155,16 @@ export default function CareerIntelligence() {
       name: profileData.name || fallbackStudent?.name || "Student",
       email: profileData.email || fallbackStudent?.email || "",
       department: profileData.department || fallbackStudent?.department || "Data Science",
-      gpa: profileData.gpa > 0 ? profileData.gpa : (fallbackStudent?.gpa || 8.4),
-      attendance: profileData.attendance > 0 ? profileData.attendance : (fallbackStudent?.attendance || 86),
+      gpa: profileData.gpa > 0 ? profileData.gpa : (fallbackStudent?.gpa ?? 0),
+      attendance: profileData.attendance > 0 ? profileData.attendance : (fallbackStudent?.attendance ?? 0),
       skills: Array.from(mergedSkillMap.values()),
-      projectsCompleted: Math.max(fullFromProfile.projectsCompleted, fallbackStudent?.projectsCompleted || 2),
-      internshipsCompleted: Math.max(fullFromProfile.internshipsCompleted, fallbackStudent?.internshipsCompleted || 1),
-      codingScore: fullFromProfile.codingScore || fallbackStudent?.codingScore || 80,
-      resumeScore: fullFromProfile.resumeScore || fallbackStudent?.resumeScore || 85,
-      quizScore: fullFromProfile.quizScore || fallbackStudent?.quizScore || 80,
+      projectsCompleted: Math.max(fullFromProfile.projectsCompleted, fallbackStudent?.projectsCompleted ?? 0),
+      internshipsCompleted: Math.max(fullFromProfile.internshipsCompleted, fallbackStudent?.internshipsCompleted ?? 0),
+      codingScore: fullFromProfile.codingScore || fallbackStudent?.codingScore || 0,
+      resumeScore: fullFromProfile.resumeScore || fallbackStudent?.resumeScore || 0,
+      quizScore: fullFromProfile.quizScore || fallbackStudent?.quizScore || 0,
     };
-  }, [profileData, data, user, userId]);
+  }, [profileData, data, user, connectedSkills]);
 
   const studentSkillNames = useMemo(() => {
     return student?.skills?.map((s) => s.name) || [];
@@ -166,6 +194,145 @@ export default function CareerIntelligence() {
       setIsApplyingSample(false);
     }
   };
+
+  if (isJobSeeker) {
+    if (!careerProfile) {
+      return (
+        <DashboardLayout>
+          <div className="space-y-6">
+            <Skeleton className="h-10 w-64" />
+            <Skeleton className="h-40 w-full" />
+          </div>
+        </DashboardLayout>
+      );
+    }
+
+    const mergedTechSkills = Array.from(
+      new Set([...careerProfile.technicalSkills, ...connectedSkills.map((c) => c.name)])
+    );
+    const enrichedCareerProfile: CareerProfileRecord = {
+      ...careerProfile,
+      technicalSkills: mergedTechSkills,
+    };
+    const stageReadiness =
+      enrichedCareerProfile.careerStage === "professional"
+        ? calculateProfessionalReadiness(enrichedCareerProfile)
+        : calculateFresherReadiness(enrichedCareerProfile);
+    const stageJobs = discoverJobsForCareerProfile(enrichedCareerProfile);
+    const roleMatches = recommendCareers([
+      ...enrichedCareerProfile.technicalSkills,
+      ...enrichedCareerProfile.softSkills,
+    ]);
+
+    return (
+      <DashboardLayout>
+        <div className="max-w-5xl mx-auto space-y-6">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                <Briefcase className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="font-display text-2xl font-bold tracking-tight">
+                  Career Intelligence ({careerProfile.careerStage === "professional" ? "Working Professional" : "Fresher"})
+                </h1>
+                <p className="text-muted-foreground text-sm">
+                  Stage-calibrated career readiness, skill gaps & verified job matching
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link to={`/onboarding?stage=${careerProfile.careerStage}`}>
+                <Button variant="outline" size="sm" className="text-xs">Edit Career Profile</Button>
+              </Link>
+              <Link to="/applications">
+                <Button size="sm" className="text-xs gap-1.5">
+                  <Briefcase className="h-3.5 w-3.5" /> Explore Matched Jobs
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          <Card className="border-primary/20 bg-primary/[0.03]">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-base">{stageReadiness.label}</CardTitle>
+                  <CardDescription className="text-xs">{stageReadiness.summary}</CardDescription>
+                </div>
+                <Badge className="text-base px-3 py-1">{stageReadiness.score}/100</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="grid sm:grid-cols-2 gap-3">
+              {stageReadiness.factors.map((f) => (
+                <div key={f.name} className="p-3 rounded-lg border bg-background text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">{f.name}</span>
+                    <Badge variant={f.status === "Assessed" ? "secondary" : "outline"} className="text-[10px]">
+                      {f.contribution}/{f.maxPoints} pts • {f.status}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">{f.description}</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Top Career Role Compatibility</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {roleMatches.slice(0, 5).map((r) => (
+                  <div key={r.role} className="p-3 rounded-lg border text-xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">{r.icon} {r.role}</span>
+                      <Badge variant="secondary">{r.matchScore}%</Badge>
+                    </div>
+                    {r.missingSkills.length > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Missing: {r.missingSkills.join(", ")}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Stage-Matched Verified Opportunities</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {stageJobs.slice(0, 4).map((j) => (
+                  <div key={j.id} className="p-3 rounded-lg border text-xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-semibold">{j.title}</p>
+                        <p className="text-[11px] text-muted-foreground">{j.company} • {j.location}</p>
+                      </div>
+                      <Badge>{j.match.overallScore}% Fit</Badge>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[10px] text-muted-foreground">
+                        {j.verificationStatus || "VERIFIED"} ({j.sourceAttribution.trustScore}/100)
+                      </span>
+                      <Link to={`/application-workspace/${j.id}`} className="text-primary hover:underline text-[11px]">
+                        Open Workspace →
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </div>
+
+          <ExternalIntegrations />
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   if (isLoading || !data || !student) {
     return (
@@ -638,6 +805,8 @@ export default function CareerIntelligence() {
             })}
           </div>
         )}
+
+        <ExternalIntegrations />
       </div>
     </DashboardLayout>
   );

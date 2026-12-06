@@ -327,10 +327,16 @@ export async function saveStudentProfile(profile: StudentProfileData): Promise<v
     profile.lastUpdatedAt = new Date().toISOString();
     localStorage.setItem(`${PROFILE_STORAGE_KEY_PREFIX}${profile.userId}`, JSON.stringify(profile));
 
-    // Try saving to Supabase if authenticated
+    // Try saving to Supabase when authenticated with a real UUID profile
     try {
-      if (profile.profileId || profile.userId !== "current") {
-        const targetId = profile.profileId || profile.userId;
+      const targetId = profile.profileId || profile.userId;
+      const isCloudUuid =
+        Boolean(targetId) &&
+        targetId !== "current" &&
+        !targetId.startsWith("demo-") &&
+        !targetId.startsWith("offline-") &&
+        !targetId.startsWith("csv-");
+      if (isCloudUuid) {
         await supabase.from("profiles").upsert({
           id: targetId,
           full_name: profile.name,

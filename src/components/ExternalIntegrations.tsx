@@ -73,10 +73,10 @@ export function ExternalIntegrations() {
   };
 
   useEffect(() => {
-    refreshState();
-    const handleUpdate = () => refreshState();
-    window.addEventListener("skillintel_integrations_updated", handleUpdate);
-    return () => window.removeEventListener("skillintel_integrations_updated", handleUpdate);
+    const syncLocal = () => setIntegrations(getIntegrations(userId));
+    syncLocal();
+    window.addEventListener("skillintel_integrations_updated", syncLocal);
+    return () => window.removeEventListener("skillintel_integrations_updated", syncLocal);
   }, [userId]);
 
   const openModal = (platform: PlatformType) => {
@@ -113,8 +113,8 @@ export function ExternalIntegrations() {
       toast.success(`GitHub profile linked! Identified ${updated.extractedSkills.length} verified technical skills.`);
       setActiveDialog(null);
       refreshState();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to sync GitHub profile.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to sync GitHub profile.");
     } finally {
       setLoading(false);
     }
@@ -139,8 +139,8 @@ export function ExternalIntegrations() {
       toast.success(`LinkedIn profile verified manually! Added ${updated.extractedSkills.length} verified skills.`);
       setActiveDialog(null);
       refreshState();
-    } catch (err: any) {
-      toast.error(err.message || "Invalid LinkedIn profile details.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid LinkedIn profile details.");
     }
   };
 
@@ -169,8 +169,8 @@ export function ExternalIntegrations() {
       toast.success(`HackerRank profile verified! Synced ${updated.extractedSkills.length} skill badges.`);
       setActiveDialog(null);
       refreshState();
-    } catch (err: any) {
-      toast.error(err.message || "Invalid HackerRank details.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid HackerRank details.");
     }
   };
 
@@ -192,8 +192,8 @@ export function ExternalIntegrations() {
       toast.success(`LeetCode verified! ${total} problems recorded in your skill profile.`);
       setActiveDialog(null);
       refreshState();
-    } catch (err: any) {
-      toast.error(err.message || "Invalid LeetCode details.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Invalid LeetCode details.");
     }
   };
 
@@ -449,17 +449,17 @@ export function ExternalIntegrations() {
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="gh-username" className="text-xs">
-                GitHub Username
+                GitHub Username or Profile URL
               </Label>
               <Input
                 id="gh-username"
-                placeholder="e.g. torvalds or your-github-handle"
+                placeholder="e.g. pallu6753 or https://github.com/pallu6753"
                 value={githubUsername}
                 onChange={(e) => setGithubUsername(e.target.value)}
                 disabled={loading}
               />
               <p className="text-[11px] text-muted-foreground">
-                No passwords or OAuth tokens required. SkillIntel only inspects public repositories.
+                Accepts a handle (e.g., <code>pallu6753</code>) or full GitHub URL. No passwords or OAuth tokens required.
               </p>
             </div>
           </div>
@@ -580,11 +580,11 @@ export function ExternalIntegrations() {
           <div className="space-y-3.5 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="hr-username" className="text-xs">
-                HackerRank Username
+                HackerRank Username or Profile URL
               </Label>
               <Input
                 id="hr-username"
-                placeholder="e.g. coder_vtu"
+                placeholder="e.g. coder_vtu or https://www.hackerrank.com/profile/coder_vtu"
                 value={hrUsername}
                 onChange={(e) => setHrUsername(e.target.value)}
               />
@@ -642,11 +642,11 @@ export function ExternalIntegrations() {
           <div className="space-y-3.5 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="lc-username" className="text-xs">
-                LeetCode Username
+                LeetCode Username or Profile URL
               </Label>
               <Input
                 id="lc-username"
-                placeholder="e.g. leetcode_ninja"
+                placeholder="e.g. leetcode_ninja or https://leetcode.com/u/leetcode_ninja"
                 value={lcUsername}
                 onChange={(e) => setLcUsername(e.target.value)}
               />

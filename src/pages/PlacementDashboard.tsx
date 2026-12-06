@@ -7,9 +7,9 @@ import { Progress } from "@/components/ui/progress";
 import { useDataset } from "@/hooks/use-dataset";
 import { usePlacementStore } from "@/lib/placement-store";
 import { useApplicationStore } from "@/lib/application-store";
-import { useAuth } from "@/lib/auth-context";
 import { DashboardBanner } from "@/components/DashboardBanner";
-import { Briefcase, Target, TrendingUp, Building2, Users, Calendar, CheckCircle } from "lucide-react";
+import { AcademicPlacementBridgeCard } from "@/components/AcademicPlacementBridgeCard";
+import { Briefcase, Target, Building2, Users, Calendar, CheckCircle, Download } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router-dom";
@@ -17,13 +17,9 @@ import { Link } from "react-router-dom";
 const COLORS = ["hsl(142, 71%, 45%)", "hsl(38, 92%, 50%)", "hsl(0, 84%, 60%)"];
 
 export default function PlacementDashboard() {
-  const { user } = useAuth();
   const { data, isLoading } = useDataset();
   const { drives } = usePlacementStore();
   const { applications } = useApplicationStore();
-
-  console.log("User Role:", user?.role);
-  console.log("Placement Dashboard - Drives:", drives.length, "Applications:", applications.length);
 
   if (isLoading || !data) {
     return (
@@ -42,6 +38,7 @@ export default function PlacementDashboard() {
   const openDrives = drives.filter((d) => d.status === "open");
   const closedDrives = drives.filter((d) => d.status === "closed");
   const totalApplications = applications.length;
+  const atRiskCount = students.filter((s) => s.riskStatus === "at-risk").length;
 
   const ready = students.filter((s) => s.jobReadyScore >= 70).length;
   const moderate = students.filter((s) => s.jobReadyScore >= 50 && s.jobReadyScore < 70).length;
@@ -60,11 +57,22 @@ export default function PlacementDashboard() {
           <DashboardBanner
             icon={Briefcase}
             title="Placement Dashboard"
-            description="Manage recruitment drives, track student applications, and monitor placement readiness metrics."
+            description="Bridge academic readiness with recruitment drives, shortlist filtering, CSV exports, and offer tracking."
+            actions={
+              <div className="flex flex-wrap gap-2">
+                <Link to="/students">
+                  <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                    <Download className="h-3.5 w-3.5" /> Filter &amp; Export CSV
+                  </Button>
+                </Link>
+                <Link to="/placement-drives">
+                  <Button size="sm" className="gap-1.5 text-xs">
+                    <Briefcase className="h-3.5 w-3.5" /> Manage Drives
+                  </Button>
+                </Link>
+              </div>
+            }
           />
-          <Link to="/placement-drives">
-            <Button><Briefcase className="h-4 w-4 mr-2" /> Manage Drives</Button>
-          </Link>
         </div>
 
         {/* Placement-specific stats */}
@@ -72,8 +80,18 @@ export default function PlacementDashboard() {
           <StatCard title="Active Drives" value={openDrives.length} icon={Briefcase} subtitle={`${closedDrives.length} closed`} />
           <StatCard title="Total Applications" value={totalApplications} icon={Target} />
           <StatCard title="Placement Ready" value={ready} icon={CheckCircle} subtitle={`of ${students.length} students`} />
-          <StatCard title="Companies" value={new Set(drives.map(d => d.company)).size} icon={Building2} />
+          <StatCard title="Companies" value={new Set(drives.map((d) => d.company)).size} icon={Building2} />
         </div>
+
+        <AcademicPlacementBridgeCard
+          activeRole="placement"
+          metrics={{
+            totalStudents: students.length,
+            atRiskStudents: atRiskCount,
+            placementReadyStudents: ready,
+            openDrives: openDrives.length,
+          }}
+        />
 
         <div className="grid lg:grid-cols-2 gap-6">
           {/* Active Placement Drives */}

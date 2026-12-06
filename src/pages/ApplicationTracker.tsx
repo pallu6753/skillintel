@@ -42,11 +42,17 @@ import { useAuth } from "@/lib/auth-context";
 import { useDataset } from "@/hooks/use-dataset";
 import {
   discoverAndMatchJobs,
+  discoverJobsForCareerProfile,
   analyzeCustomJobPosting,
+  analyzeCustomJobForCareerProfile,
   JobOpportunity,
   ProfileJobMatch,
   StudentPreferences,
 } from "@/lib/job-discovery/matching-engine";
+import {
+  loadCareerProfile,
+  type CareerProfileRecord,
+} from "@/lib/profile/career-profile-service";
 import { getDirectJobApplyLinks } from "@/lib/job-discovery";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
@@ -57,6 +63,9 @@ interface TrackedApplication {
   id: string;
   status: ApplicationStatus;
   match_score?: number;
+  external_redirected_at?: string;
+  external_portal_name?: string;
+  submission_confirmed_by_user?: boolean;
   created_at: string;
   updated_at: string;
   job_id?: string;
@@ -83,14 +92,24 @@ export default function ApplicationTracker() {
   const { user } = useAuth();
   const { data: dataset } = useDataset();
   const userId = user?.id || "current";
+  const isJobSeeker = user?.role === "job_seeker";
+  const careerStage = user?.careerStage === "professional" ? "professional" : "fresher";
 
-  // Select student profile
+  const [careerProfile, setCareerProfile] = useState<CareerProfileRecord | null>(null);
+
+  useEffect(() => {
+    if (isJobSeeker && user) {
+      loadCareerProfile(user.id, careerStage, user.email, user.name).then(setCareerProfile);
+    }
+  }, [isJobSeeker, user, careerStage]);
+
+  // Select student profile (strictly for institutional student view)
   const student = useMemo(() => {
-    if (!dataset?.students) return null;
+    if (isJobSeeker || !dataset?.students) return null;
     return user?.profileId
       ? dataset.students.find((s) => s.id === user.profileId) ?? dataset.students[0]
       : dataset.students[0];
-  }, [dataset, user]);
+  }, [isJobSeeker, dataset, user]);
 
   const [activeTab, setActiveTab] = useState<"pipeline" | "explore">("pipeline");
   const [applications, setApplications] = useState<TrackedApplication[]>([]);
@@ -110,16 +129,25 @@ export default function ApplicationTracker() {
 
   // Preferences
   const preferences: StudentPreferences = useMemo(() => ({
-    targetRoles: ["Data Scientist", "Software Engineer", "Data Analyst", "Machine Learning"],
-    preferredLocations: ["Bengaluru", "Remote", "India"],
-    preferredArrangements: ["Remote", "Hybrid", "Onsite"],
-  }), []);
+    targetRoles: careerProfile?.preferences?.preferredRoles?.length
+      ? careerProfile.preferences.preferredRoles
+      : ["Data Scientist", "Software Engineer", "Data Analyst", "Machine Learning"],
+    preferredLocations: careerProfile?.preferences?.preferredLocations?.length
+      ? careerProfile.preferences.preferredLocations
+      : ["Bengaluru", "Remote", "India"],
+    preferredArrangements: careerProfile?.preferences?.workArrangements?.length
+      ? careerProfile.preferences.workArrangements
+      : ["Remote", "Hybrid", "Onsite"],
+  }), [careerProfile]);
 
-  // Compute matched opportunities
+  // Compute matched opportunities across Student, Fresher, or Working Professional
   const matchedOpportunities = useMemo(() => {
+    if (isJobSeeker && careerProfile) {
+      return discoverJobsForCareerProfile(careerProfile);
+    }
     if (!student) return [];
     return discoverAndMatchJobs(student, preferences, userId);
-  }, [student, preferences, userId]);
+  }, [isJobSeeker, careerProfile, student, preferences, userId]);
 
   useEffect(() => {
     async function loadData() {
@@ -205,10 +233,18 @@ export default function ApplicationTracker() {
     toast.success(`Application updated to ${statusConfig[newStatus]?.label || newStatus}`);
   };
 
-  const handleSaveOrApply = async (job: JobOpportunity & { match?: ProfileJobMatch }, initialStatus: ApplicationStatus = "SAVED") => {
+  const handleSaveOrApply = async (
+    job: JobOpportunity & { match?: ProfileJobMatch },
+    initialStatus: ApplicationStatus = "SAVED",
+    redirectMeta?: { portalName: string }
+  ) => {
     const exists = applications.some((a) => a.raw_job_records?.id === job.id || a.job_id === job.id);
     if (exists) {
-      toast.info(`You have already tracked "${job.title}" at ${job.company}.`);
+      if (redirectMeta) {
+        toast.info(`External portal opened for "${job.title}". Update status to Applied once submitted.`);
+      } else {
+        toast.info(`You have already tracked "${job.title}" at ${job.company}.`);
+      }
       return;
     }
 
@@ -216,6 +252,9 @@ export default function ApplicationTracker() {
       id: `app-local-${Date.now()}`,
       status: initialStatus,
       match_score: job.match?.overallScore || 85,
+      external_redirected_at: redirectMeta ? new Date().toISOString() : undefined,
+      external_portal_name: redirectMeta?.portalName,
+      submission_confirmed_by_user: initialStatus === "applied" && !redirectMeta,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       job_id: job.id,
@@ -229,28 +268,40 @@ export default function ApplicationTracker() {
     };
 
     try {
-      await createApplication({
-        job_id: job.id,
-        match_score: job.match?.overallScore || 85,
-        status: initialStatus,
-      });
+      await createApplication(job.id, job.match?.overallScore || 85, job.sourceAttribution?.trustScore || 90);
     } catch {
       // Offline fallback
     }
 
     const updated = [newApp, ...applications];
     syncLocalApps(updated);
-    toast.success(
-      initialStatus === "applied"
-        ? `Application tracked for "${job.title}" at ${job.company}!`
-        : `Saved "${job.title}" to your career pipeline!`
-    );
+    if (redirectMeta) {
+      toast.success(
+        `Opened ${redirectMeta.portalName} for "${job.title}" and saved it to your pipeline. Confirm status as Applied after submitting on the site.`
+      );
+    } else {
+      toast.success(
+        initialStatus === "applied"
+          ? `Confirmed application for "${job.title}" at ${job.company}!`
+          : `Saved "${job.title}" to your career pipeline!`
+      );
+    }
   };
 
   // Analyze custom job pasted by user
   const handleAnalyzeCustomJob = () => {
-    if (!customJobText.trim() || !student) {
+    if (!customJobText.trim()) {
       toast.error("Please paste a job description first.");
+      return;
+    }
+    if (isJobSeeker && careerProfile) {
+      const result = analyzeCustomJobForCareerProfile(customJobText, careerProfile);
+      setAnalyzedCustomJob(result);
+      toast.success(`Parsed job posting! Overall profile match: ${result.match.overallScore}%`);
+      return;
+    }
+    if (!student) {
+      toast.error("Profile still loading.");
       return;
     }
     const result = analyzeCustomJobPosting(customJobText, student, preferences, userId);
@@ -642,8 +693,8 @@ export default function ApplicationTracker() {
                               className="text-xs h-7 gap-1 border-[#0A66C2]/40 text-[#0A66C2] hover:bg-[#0A66C2]/10"
                               onClick={() => {
                                 const links = getDirectJobApplyLinks(opp.title, opp.company, opp.location);
-                                window.open(links.linkedIn, "_blank");
-                                handleSaveOrApply(opp, "applied");
+                                window.open(links.linkedIn, "_blank", "noopener,noreferrer");
+                                handleSaveOrApply(opp, "SAVED", { portalName: "LinkedIn" });
                               }}
                             >
                               <Linkedin className="h-3 w-3 fill-current" /> LinkedIn ↗
@@ -706,7 +757,13 @@ export default function ApplicationTracker() {
                         </div>
                       </div>
                       <div className="p-2.5 rounded bg-muted/40 border">
-                        <div className="text-[10px] text-muted-foreground">Academic CGPA (25%)</div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {selectedJobModal.match.careerStage === "professional"
+                            ? "Experience Fit (30%)"
+                            : selectedJobModal.match.careerStage === "fresher"
+                            ? "Education Fit (20%)"
+                            : "Academic CGPA (25%)"}
+                        </div>
                         <div className="text-base font-bold text-foreground">
                           {selectedJobModal.match.factors.academicScore}%
                         </div>
@@ -807,12 +864,12 @@ export default function ApplicationTracker() {
                         selectedJobModal.company,
                         selectedJobModal.location
                       );
-                      window.open(links.linkedIn, "_blank");
-                      handleSaveOrApply(selectedJobModal, "applied");
+                      window.open(links.linkedIn, "_blank", "noopener,noreferrer");
+                      handleSaveOrApply(selectedJobModal, "SAVED", { portalName: "LinkedIn" });
                       setSelectedJobModal(null);
                     }}
                   >
-                    <Linkedin className="h-3.5 w-3.5 fill-current" /> Apply on LinkedIn ↗
+                    <Linkedin className="h-3.5 w-3.5 fill-current" /> Open on LinkedIn ↗
                   </Button>
                   <Button
                     size="sm"
@@ -821,7 +878,7 @@ export default function ApplicationTracker() {
                       setSelectedJobModal(null);
                     }}
                   >
-                    Track as Applied
+                    Confirm Applied
                   </Button>
                 </div>
               </CardFooter>
@@ -899,7 +956,7 @@ export default function ApplicationTracker() {
                     size="sm"
                     className="w-full gap-1.5"
                     onClick={() => {
-                      handleSaveOrApply(analyzedCustomJob, "applied");
+                      handleSaveOrApply(analyzedCustomJob, "SAVED");
                       setCustomJobModalOpen(false);
                     }}
                   >

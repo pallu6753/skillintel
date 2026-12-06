@@ -1,4 +1,6 @@
-import { Database } from "./types";
+import { Database, Json } from "./types";
+
+type GenericRowPayload = Record<string, Json | string | number | boolean | string[] | null | undefined>;
 
 export type TrustEngineDatabase = Database & {
   public: {
@@ -12,15 +14,15 @@ export type TrustEngineDatabase = Database & {
           type: string;
           created_at: string;
         };
-        Insert: any;
-        Update: any;
-        Relationships: any[];
+        Insert: Partial<TrustEngineDatabase["public"]["Tables"]["data_sources"]["Row"]> & GenericRowPayload;
+        Update: Partial<TrustEngineDatabase["public"]["Tables"]["data_sources"]["Row"]> & GenericRowPayload;
+        Relationships: [];
       };
       raw_job_records: {
         Row: {
           id: string;
           source_id: string | null;
-          raw_payload: any;
+          raw_payload: Json | null;
           title: string;
           company: string | null;
           location: string | null;
@@ -35,20 +37,23 @@ export type TrustEngineDatabase = Database & {
           raw_skills: string[] | null;
           ingestion_status: string | null;
         };
-        Insert: any;
-        Update: any;
-        Relationships: any[];
+        Insert: GenericRowPayload;
+        Update: GenericRowPayload;
+        Relationships: [];
       };
       job_validation_results: {
         Row: {
           job_id: string;
           status: string;
-          issues: any;
+          issues: Json | null;
           validated_at: string;
+          is_valid?: boolean;
+          validation_errors?: Json | null;
+          processed_at?: string;
         };
-        Insert: any;
-        Update: any;
-        Relationships: any[];
+        Insert: GenericRowPayload;
+        Update: GenericRowPayload;
+        Relationships: [];
       };
       job_cleaning_results: {
         Row: {
@@ -62,10 +67,11 @@ export type TrustEngineDatabase = Database & {
           normalized_experience_min: number | null;
           normalized_experience_max: number | null;
           cleaned_at: string;
+          processed_at?: string;
         };
-        Insert: any;
-        Update: any;
-        Relationships: any[];
+        Insert: GenericRowPayload;
+        Update: GenericRowPayload;
+        Relationships: [];
       };
       job_quality_scores: {
         Row: {
@@ -80,10 +86,11 @@ export type TrustEngineDatabase = Database & {
           final_trust_score: number;
           verification_status: string;
           last_verified_at: string;
+          calculated_at?: string;
         };
-        Insert: any;
-        Update: any;
-        Relationships: any[];
+        Insert: GenericRowPayload;
+        Update: GenericRowPayload;
+        Relationships: [];
       };
     };
     Views: Database["public"]["Views"] & {

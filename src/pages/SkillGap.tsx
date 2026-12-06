@@ -190,7 +190,24 @@ export default function SkillGap() {
                         )}
                       </div>
                     ) : (
-                      <p className="text-sm text-muted-foreground">Resources coming soon.</p>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <a
+                          href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${s} tutorial`)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm text-primary hover:underline flex items-center gap-1"
+                        >
+                          <ExternalLink className="h-3 w-3 shrink-0" /> Video Tutorials ({s})
+                        </a>
+                        <a
+                          href={`https://developer.mozilla.org/en-US/search?q=${encodeURIComponent(s)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm text-primary hover:underline flex items-center gap-1"
+                        >
+                          <BookOpen className="h-3 w-3 shrink-0" /> Reference Docs
+                        </a>
+                      </div>
                     )}
                   </div>
                 );

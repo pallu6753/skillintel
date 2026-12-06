@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -7,11 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { generateQuiz, getAvailableTopics, type QuizQuestion } from "@/lib/question-bank";
+import { useAuth } from "@/lib/auth-context";
+import { syncAssessmentResult } from "@/lib/assessment-sync";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Brain, BookOpen, CheckCircle2, XCircle, RotateCcw, Timer, Shuffle, Lightbulb, Play } from "lucide-react";
 
 export default function QuizPage() {
   const { type } = useParams<{ type: string }>();
+  const { user } = useAuth();
   const isSkill = type === "skill";
   const category = isSkill ? "skill" : "academic";
   const topics = getAvailableTopics(category);
@@ -23,6 +27,8 @@ export default function QuizPage() {
   const [started, setStarted] = useState(false);
 
   // Quiz state
+  const [attemptId, setAttemptId] = useState("");
+  const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [currentQ, setCurrentQ] = useState(0);
   const [answers, setAnswers] = useState<(number | null)[]>([]);
@@ -39,6 +45,8 @@ export default function QuizPage() {
     const diff = selectedDifficulty === "all" ? undefined : (selectedDifficulty as "easy" | "medium" | "hard");
     const generated = generateQuiz(category, topic, questionCount, diff);
     if (generated.length === 0) return;
+    setAttemptId(`quiz-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+    setSyncStatus(null);
     setQuestions(generated);
     setAnswers(new Array(generated.length).fill(null));
     setCurrentQ(0);
@@ -82,6 +90,27 @@ export default function QuizPage() {
   const progress = questions.length > 0 ? ((currentQ + 1) / questions.length) * 100 : 0;
   const score = submitted ? answers.filter((a, i) => questions[i] && a === questions[i].correctAnswer).length : 0;
   const percentage = questions.length > 0 ? Math.round((score / questions.length) * 100) : 0;
+
+  // Persist completed quiz score once per attemptId
+  useEffect(() => {
+    if (!submitted || !user || !attemptId || questions.length === 0) return;
+    syncAssessmentResult({
+      userId: user.id,
+      role: user.role,
+      careerStage: user.careerStage,
+      email: user.email,
+      name: user.name,
+      domain: "quiz",
+      score: percentage,
+      attemptId,
+      breakdown: { category, topic: selectedTopic, totalQuestions: questions.length, correct: score },
+    }).then((res) => {
+      if (res.synced) {
+        setSyncStatus("Quiz score synchronized with your career readiness profile.");
+        toast.success(`Quiz result (${percentage}%) saved to your profile.`);
+      }
+    });
+  }, [submitted, user, attemptId, percentage, questions.length, category, selectedTopic, score]);
 
   const reset = () => {
     setStarted(false);
@@ -252,6 +281,9 @@ export default function QuizPage() {
               <Badge variant={percentage >= 70 ? "default" : percentage >= 40 ? "secondary" : "destructive"} className="text-sm px-4 py-1">
                 {percentage >= 70 ? "Proficient" : percentage >= 40 ? "Developing" : "Beginner"}
               </Badge>
+              {syncStatus && (
+                <p className="text-xs text-green-600 dark:text-green-400 font-medium">{syncStatus}</p>
+              )}
 
               {/* Suggestions */}
               <Card className="text-left bg-muted/50">

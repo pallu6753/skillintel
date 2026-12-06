@@ -1,11 +1,22 @@
 import { RawJobRecord } from '../types';
 
+interface AdzunaJobResult {
+  id: string | number;
+  title: string;
+  company?: { display_name?: string };
+  location?: { display_name?: string };
+  redirect_url?: string;
+  salary_min?: number;
+  salary_max?: number;
+  [key: string]: unknown;
+}
+
 export async function fetchJobsFromAdzuna(appId: string, appKey: string, role: string): Promise<RawJobRecord[]> {
   try {
     const response = await fetch(`https://api.adzuna.com/v1/api/jobs/gb/search/1?app_id=${appId}&app_key=${appKey}&what=${encodeURIComponent(role)}`);
     const data = await response.json();
 
-    return data.results.map((r: any) => ({
+    return (data.results as AdzunaJobResult[]).map((r) => ({
       id: String(r.id),
       title: r.title,
       company: r.company?.display_name || '',

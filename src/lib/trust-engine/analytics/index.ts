@@ -1,4 +1,4 @@
-import { CleanedJobRecord, JobQualityScore } from '../types';
+import { CleanedJobRecord, DuplicateCheckSummary, QualityScoreSummary } from '../types';
 
 export type TrustedJob = CleanedJobRecord & {
   trust_score: number;
@@ -7,7 +7,7 @@ export type TrustedJob = CleanedJobRecord & {
 
 // Filters out rejected jobs and duplicates to form the Trusted Analytics Layer
 export function buildTrustedLayer(
-  jobs: { cleaned: CleanedJobRecord; score: JobQualityScore; duplicate: any }[]
+  jobs: { cleaned: CleanedJobRecord; score: QualityScoreSummary; duplicate: DuplicateCheckSummary }[]
 ): TrustedJob[] {
   return jobs
     .filter(j => j.score.verification_status !== 'REJECTED')

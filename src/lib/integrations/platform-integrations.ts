@@ -144,6 +144,77 @@ export function disconnectIntegration(platform: PlatformType, userId: string = "
 }
 
 /**
+ * Shared profile handle extractor accepting @handles, plain usernames, or full URLs.
+ */
+function extractHandleFromProfileInput(
+  rawInput: string,
+  expectedHostSuffix: string,
+  reservedOrPrefixSegments: Set<string>,
+  skipSecondIfFirstMatches?: Set<string>
+): string {
+  const trimmed = rawInput.trim().replace(/^@/, "");
+  if (!trimmed) return "";
+
+  const cleanHost = expectedHostSuffix.toLowerCase();
+  const hasExplicitHost = new RegExp(`^(?:https?:\\/\\/|www\\.|${cleanHost.replace(".", "\\.")}\\/)`, "i").test(
+    trimmed
+  );
+
+  if (hasExplicitHost) {
+    const candidateUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(candidateUrl);
+      if (parsed.hostname.toLowerCase().endsWith(cleanHost)) {
+        const segments = parsed.pathname.split("/").filter(Boolean);
+        if (segments.length === 0) return "";
+        const first = segments[0].replace(/\.git$/i, "");
+        if (skipSecondIfFirstMatches?.has(first.toLowerCase()) && segments[1]) {
+          return segments[1].replace(/^@/, "").trim();
+        }
+        if (reservedOrPrefixSegments.has(first.toLowerCase())) {
+          return "";
+        }
+        return first.replace(/^@/, "").trim();
+      }
+    } catch {
+      // Fall through to handle extraction
+    }
+  }
+
+  return (trimmed.split(/[/?#]/)[0] || "").replace(/^@/, "").trim();
+}
+
+/**
+ * Extracts a GitHub username from a handle, @handle, shorthand, or full GitHub URL
+ * (e.g., "https://github.com/pallu6753/git" -> "pallu6753").
+ */
+export function extractGitHubUsername(rawInput: string): string {
+  return extractHandleFromProfileInput(
+    rawInput,
+    "github.com",
+    new Set(["orgs", "topics", "explore", "marketplace", "settings", "login", "signup"])
+  );
+}
+
+export function extractHackerRankUsername(rawInput: string): string {
+  return extractHandleFromProfileInput(
+    rawInput,
+    "hackerrank.com",
+    new Set(["domains", "contests", "skills-verification", "auth"]),
+    new Set(["profile"])
+  );
+}
+
+export function extractLeetCodeUsername(rawInput: string): string {
+  return extractHandleFromProfileInput(
+    rawInput,
+    "leetcode.com",
+    new Set(["problems", "problemset", "contest", "explore", "discuss"]),
+    new Set(["u", "profile"])
+  );
+}
+
+/**
  * Real GitHub Public API sync
  * Connects to api.github.com to inspect repositories, calculate languages, and extract verifiable skills.
  */
@@ -151,15 +222,19 @@ export async function syncGitHub(
   username: string,
   userId: string = "current"
 ): Promise<PlatformIntegrationState> {
-  const cleanUsername = username.trim().replace(/^@/, "");
-  if (!cleanUsername) throw new Error("GitHub username is required.");
+  const cleanUsername = extractGitHubUsername(username);
+  if (!cleanUsername) {
+    throw new Error("Please enter a valid GitHub username or profile URL (e.g. https://github.com/username).");
+  }
 
   try {
     // 1. Fetch public profile
     const userRes = await fetch(`https://api.github.com/users/${encodeURIComponent(cleanUsername)}`);
     if (!userRes.ok) {
       if (userRes.status === 404) {
-        throw new Error(`GitHub user "${cleanUsername}" was not found.`);
+        throw new Error(
+          `GitHub user "${cleanUsername}" was not found. Double-check your username or URL.`
+        );
       }
       throw new Error(`GitHub API error: HTTP ${userRes.status}`);
     }
@@ -177,7 +252,14 @@ export async function syncGitHub(
     const recentRepos: { name: string; description: string; language: string; stars: number; htmlUrl: string }[] = [];
 
     if (Array.isArray(reposData)) {
-      reposData.forEach((repo: any) => {
+      interface GitHubRepoItem {
+        name: string;
+        description?: string | null;
+        language?: string | null;
+        stargazers_count?: number;
+        html_url: string;
+      }
+      (reposData as GitHubRepoItem[]).forEach((repo) => {
         totalStars += repo.stargazers_count || 0;
         if (repo.language) {
           languageCounts[repo.language] = (languageCounts[repo.language] || 0) + 1;
@@ -241,9 +323,10 @@ export async function syncGitHub(
 
     saveIntegration("github", newState, userId);
     return newState;
-  } catch (error: any) {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     // Graceful fallback for offline / rate-limited test environments
-    if (error.message.includes("403") || error.message.includes("Failed to fetch")) {
+    if (message.includes("403") || message.includes("Failed to fetch")) {
       const fallbackState: PlatformIntegrationState = {
         platform: "github",
         connected: true,
@@ -340,22 +423,26 @@ export function verifyHackerRankProfile(
   },
   userId: string = "current"
 ): PlatformIntegrationState {
-  const username = details.username.trim().replace(/^@/, "");
-  if (!username) throw new Error("HackerRank username is required.");
+  const username = extractHackerRankUsername(details.username);
+  if (!username) {
+    throw new Error(
+      "Please enter a valid HackerRank username or profile URL (e.g., https://www.hackerrank.com/profile/username)."
+    );
+  }
 
   const extractedSkills: ExtractedSkill[] = details.badges.map((b) => ({
     name: b.name,
     level: b.stars >= 4 ? "Advanced" : b.stars >= 2 ? "Intermediate" : "Beginner",
-    source: "HackerRank Skill Badges",
-    evidence: `${b.stars}-star badge earned on HackerRank`,
+    source: "HackerRank Profile (Self-Reported)",
+    evidence: `${b.stars}-star badge recorded by user for @${username}`,
   }));
 
   if (details.problemSolvingScore > 0) {
     extractedSkills.push({
       name: "Problem Solving",
       level: details.problemSolvingScore >= 400 ? "Advanced" : "Intermediate",
-      source: "HackerRank Problem Solving Assessment",
-      evidence: `Score: ${details.problemSolvingScore} points verified on HackerRank`,
+      source: "HackerRank Profile (Self-Reported)",
+      evidence: `Score: ${details.problemSolvingScore} points recorded for @${username}`,
     });
   }
 
@@ -366,7 +453,9 @@ export function verifyHackerRankProfile(
     username,
     profileUrl: `https://www.hackerrank.com/profile/${username}`,
     lastSyncedAt: new Date().toISOString(),
-    verificationBadge: "Verified via HackerRank Profile",
+    verificationBadge: "Profile Linked (Self-Reported Stats)",
+    disclosureNote:
+      "HackerRank web endpoints restrict cross-origin browser requests; badges and scores are recorded from user declaration with direct profile link.",
     stats: {
       problemSolvingScore: details.problemSolvingScore,
       badges: details.badges,
@@ -379,7 +468,7 @@ export function verifyHackerRankProfile(
 }
 
 /**
- * LeetCode Profile Verification
+ * LeetCode Profile Linking (Self-Reported Metrics + Profile URL)
  */
 export function verifyLeetCodeProfile(
   details: {
@@ -393,15 +482,19 @@ export function verifyLeetCodeProfile(
   },
   userId: string = "current"
 ): PlatformIntegrationState {
-  const username = details.username.trim().replace(/^@/, "");
-  if (!username) throw new Error("LeetCode username is required.");
+  const username = extractLeetCodeUsername(details.username);
+  if (!username) {
+    throw new Error(
+      "Please enter a valid LeetCode username or profile URL (e.g., https://leetcode.com/u/username)."
+    );
+  }
 
   const extractedSkills: ExtractedSkill[] = [
     {
       name: "Data Structures & Algorithms",
       level: details.totalSolved >= 150 ? "Advanced" : details.totalSolved >= 50 ? "Intermediate" : "Beginner",
-      source: "LeetCode Algorithmic Problem Solving",
-      evidence: `${details.totalSolved} LeetCode problems solved (${details.easySolved}E / ${details.mediumSolved}M / ${details.hardSolved}H)`,
+      source: "LeetCode Profile (Self-Reported)",
+      evidence: `${details.totalSolved} LeetCode problems recorded (${details.easySolved}E / ${details.mediumSolved}M / ${details.hardSolved}H)`,
     },
   ];
 
@@ -412,7 +505,9 @@ export function verifyLeetCodeProfile(
     username,
     profileUrl: `https://leetcode.com/u/${username}`,
     lastSyncedAt: new Date().toISOString(),
-    verificationBadge: "Verified via LeetCode Profile",
+    verificationBadge: "Profile Linked (Self-Reported Stats)",
+    disclosureNote:
+      "LeetCode GraphQL endpoints restrict cross-origin browser requests; solved counts and rating are recorded from user declaration with direct profile link.",
     stats: {
       totalSolved: details.totalSolved,
       easySolved: details.easySolved,

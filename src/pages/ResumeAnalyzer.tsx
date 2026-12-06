@@ -13,15 +13,24 @@ import { useResumeTracking, type ResumeAnalysisRecord } from "@/hooks/use-resume
 import { measure, measureSync } from "@/lib/perf";
 import { logAudit } from "@/lib/audit";
 import { supabase } from "@/integrations/supabase/client";
-import { FileText, Upload, Brain, Target, CheckCircle2, XCircle, Briefcase, Download, FileUp, Loader2, History, TrendingUp, RefreshCw } from "lucide-react";
+import { FileText, Upload, Brain, Target, CheckCircle2, XCircle, Briefcase, Download, FileUp, Loader2, History, TrendingUp, RefreshCw, AlertTriangle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import * as pdfjsLib from "pdfjs-dist";
+import {
+  extractTextFromResumeFile,
+  analyzeResumeLayout,
+  evaluateResumeImpact,
+  MAX_RESUME_FILE_BYTES,
+  type ResumeLayoutDiagnostics,
+} from "@/lib/pdf-parser";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { syncResumeToProfile, SAMPLE_DATA_SCIENCE_RESUME } from "@/lib/profile/student-profile-service";
+import {
+  loadCareerProfile,
+  saveCareerProfile,
+  enrichCareerProfileFromResume,
+} from "@/lib/profile/career-profile-service";
 import { Link } from "react-router-dom";
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js`;
 
 const KNOWN_SKILLS = [
   "Python", "SQL", "Java", "Machine Learning", "Deep Learning", "Statistics",
@@ -81,15 +90,17 @@ function analyzeResume(text: string, targetRole: string = "All Roles") {
     }
   }
 
-  // Overall score transparent calculation
+  // Overall score transparent calculation including Action-Verb & Impact rigor
+  const impact = evaluateResumeImpact(text, detectedSkills);
   const skillFactor = Math.min(100, Math.round((detectedSkills.length / 8) * 100));
   const sectionFactor = Math.round((sectionScore / 5) * 100);
 
   const overallScore = Math.min(100, Math.round(
-    atsScore * 0.35 +
+    atsScore * 0.30 +
     skillFactor * 0.25 +
-    sectionFactor * 0.25 +
-    lengthScore * 0.15
+    sectionFactor * 0.20 +
+    impact.impactScore * 0.15 +
+    lengthScore * 0.10
   ));
 
   return {
@@ -99,14 +110,15 @@ function analyzeResume(text: string, targetRole: string = "All Roles") {
     roleMatch,
     atsScore,
     overallScore,
+    impact,
     foundKeywords,
     sections,
     sectionScore,
     wordCount,
     measurableCount,
     rubric: {
-      formula: "Score = (ATS Keywords × 35%) + (Skills × 25%) + (Sections × 25%) + (Length × 15%)",
-      note: "ATS scores are heuristic estimations based on structure and keyword alignment, not a hiring guarantee."
+      formula: "Score = (ATS Keywords × 30%) + (Skills × 25%) + (Sections × 20%) + (Action-Verb Impact × 15%) + (Length × 10%)",
+      note: "ATS & impact scores detect Action Verb + Tool/Skill + Metric patterns alongside structure and keyword alignment."
     }
   };
 }
@@ -118,6 +130,7 @@ export default function ResumeAnalyzer() {
   const { analyses, progress, canRead, isStudent } = useResumeTracking();
   const [resumeText, setResumeText] = useState("");
   const [result, setResult] = useState<ReturnType<typeof analyzeResume> | null>(null);
+  const [layoutDiagnostics, setLayoutDiagnostics] = useState<ResumeLayoutDiagnostics | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -136,8 +149,8 @@ export default function ResumeAnalyzer() {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 20 * 1024 * 1024) {
-      toast.error("Please choose a file smaller than 20 MB.");
+    if (file.size > MAX_RESUME_FILE_BYTES) {
+      toast.error("Please choose a file smaller than 10 MB.");
       event.target.value = "";
       return;
     }
@@ -150,26 +163,19 @@ export default function ResumeAnalyzer() {
     setFileName(file.name);
 
     try {
-      if (file.type === "application/pdf") {
-        const arrayBuffer = await file.arrayBuffer();
-        const typedArray = new Uint8Array(arrayBuffer);
-        const pdf = await pdfjsLib.getDocument(typedArray).promise;
-        let text = "";
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i);
-          const content = await page.getTextContent();
-          text += content.items.map((item: { str?: string }) => item.str || "").join(" ") + "\n";
-        }
-        setResumeText(text.trim().slice(0, 1_000_000));
-        toast.success(`PDF "${file.name}" parsed — ${pdf.numPages} page(s) extracted!`);
+      const parsed = await extractTextFromResumeFile(file);
+      setResumeText(parsed.text);
+      setLayoutDiagnostics(parsed.layoutDiagnostics);
+      if (parsed.layoutDiagnostics.warnings.length > 0) {
+        toast.info(`Loaded "${parsed.fileName}" with ${parsed.layoutDiagnostics.warnings.length} layout notice(s).`);
+      } else if (parsed.pageCount > 1) {
+        toast.success(`PDF "${parsed.fileName}" parsed — ${parsed.pageCount} pages extracted!`);
       } else {
-        const text = await file.text();
-        setResumeText(text.slice(0, 1_000_000));
-        toast.success(`File "${file.name}" loaded successfully!`);
+        toast.success(`File "${parsed.fileName}" loaded successfully!`);
       }
     } catch (err) {
       console.error("File parse error:", err);
-      toast.error("Failed to parse file. Try pasting the text instead.");
+      toast.error(err instanceof Error ? err.message : "Failed to parse file. Try pasting the text instead.");
     } finally {
       setIsUploading(false);
     }
@@ -182,6 +188,9 @@ export default function ResumeAnalyzer() {
     }
     const analysis = measureSync("Resume analysis", "analysis", () => analyzeResume(resumeText, targetRole));
     setResult(analysis);
+    if (!layoutDiagnostics) {
+      setLayoutDiagnostics(analyzeResumeLayout(resumeText, 1));
+    }
     if (user?.role === "student" && user.profileId) {
       setIsSaving(true);
       const recommendations = suggestionsFor(analysis.missingSkills);
@@ -214,14 +223,31 @@ export default function ResumeAnalyzer() {
       toast.success("Resume analyzed successfully.");
     }
 
-    // Always synchronize extracted skills and metrics to student profile (works for all users/demo)
+    // Synchronize extracted skills and ATS metrics to the matching role/career profile
     try {
-      const userId = user?.id || "current";
-      const updatedProfile = await syncResumeToProfile(userId, resumeText, fileName || "Uploaded_Resume.pdf");
-      await queryClient.invalidateQueries({ queryKey: ["dataset"] });
-      toast.success(`Profile synchronized! Extracted ${updatedProfile.skills.length} verified competencies for Career Intelligence.`);
+      if (user?.role === "job_seeker") {
+        const stage = user.careerStage === "professional" ? "professional" : "fresher";
+        const existingCareerProfile = await loadCareerProfile(user.id, stage, user.email, user.name);
+        const enriched = enrichCareerProfileFromResume(
+          existingCareerProfile,
+          resumeText,
+          fileName || existingCareerProfile.resumeFileName || "Uploaded_Resume.pdf"
+        );
+        // Keep exact ATS score from the current analysis if higher precision
+        enriched.atsScore = analysis.atsScore;
+        await saveCareerProfile(enriched);
+        await queryClient.invalidateQueries({ queryKey: ["career-profile", user.id] });
+        toast.success(
+          `Career profile synchronized! Extracted ${enriched.technicalSkills.length} technical skills & updated ATS score (${analysis.atsScore}%).`
+        );
+      } else {
+        const userId = user?.id || "current";
+        const updatedProfile = await syncResumeToProfile(userId, resumeText, fileName || "Uploaded_Resume.pdf");
+        await queryClient.invalidateQueries({ queryKey: ["dataset"] });
+        toast.success(`Profile synchronized! Extracted ${updatedProfile.skills.length} verified competencies for Career Intelligence.`);
+      }
     } catch (syncErr) {
-      console.warn("Could not sync resume to student profile:", syncErr);
+      console.warn("Could not sync resume to profile:", syncErr);
     }
   };
 
@@ -457,6 +483,105 @@ export default function ResumeAnalyzer() {
                 )}
               </CardContent>
             </Card>
+
+            {/* Impact & Action-Verb Scoring + Layout Diagnostics */}
+            <div className="grid md:grid-cols-2 gap-4">
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-base flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-primary" /> Impact & Action-Verb Rigor
+                    </span>
+                    <Badge variant={result.impact.impactScore >= 70 ? "default" : "secondary"}>
+                      {result.impact.impactScore}% Impact Score
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-xs">
+                  <p className="text-muted-foreground">
+                    Evaluates <strong>Action Verb + Tool/Skill + Quantified Metric</strong> bullets.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {result.impact.strongActionVerbsFound.length > 0 ? (
+                      result.impact.strongActionVerbsFound.slice(0, 8).map((v) => (
+                        <Badge key={v} variant="outline" className="text-[10px] capitalize">
+                          {v}
+                        </Badge>
+                      ))
+                    ) : (
+                      <span className="text-amber-600 dark:text-amber-400">
+                        Add strong action verbs (e.g., Built, Engineered, Optimized, Reduced).
+                      </span>
+                    )}
+                  </div>
+                  {result.impact.actionToolMetricBullets.length > 0 ? (
+                    <div className="space-y-1.5 pt-2 border-t">
+                      <p className="font-semibold text-foreground">
+                        High-Impact Quantified Bullets ({result.impact.impactBulletsCount}):
+                      </p>
+                      {result.impact.actionToolMetricBullets.slice(0, 3).map((b, i) => (
+                        <p key={i} className="text-[11px] text-muted-foreground border-l-2 border-green-500 pl-2">
+                          {b}
+                        </p>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 pt-2 border-t">
+                      Tip: Pair a tool with a number (e.g., &ldquo;Automated SQL ETL pipeline reducing latency by 40%&rdquo;).
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="font-display text-base flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-primary" /> Layout & Parsing Diagnostics
+                    </span>
+                    <Badge
+                      variant={
+                        !layoutDiagnostics || layoutDiagnostics.warnings.length === 0
+                          ? "default"
+                          : "secondary"
+                      }
+                    >
+                      {!layoutDiagnostics || layoutDiagnostics.warnings.length === 0
+                        ? "ATS Clean"
+                        : `${layoutDiagnostics.warnings.length} Notice(s)`}
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2.5 text-xs">
+                  {layoutDiagnostics ? (
+                    <>
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Estimated Density:</span>
+                        <span className="font-medium text-foreground">
+                          {layoutDiagnostics.avgWordsPerPage} words/page ({layoutDiagnostics.wordCount} total)
+                        </span>
+                      </div>
+                      {layoutDiagnostics.warnings.length === 0 ? (
+                        <p className="text-green-600 dark:text-green-400 flex items-center gap-1.5 pt-1">
+                          <CheckCircle2 className="h-4 w-4" /> All core ATS sections present with readable layout density.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5 pt-1">
+                          {layoutDiagnostics.warnings.map((w, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+                              <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                              <span>{w}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-muted-foreground">Layout checks run automatically when analyzing or uploading.</p>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
 
             {/* Section Check */}
             <Card>

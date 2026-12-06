@@ -39,7 +39,12 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ApplicationSessionManager } from "@/lib/application-engine/session";
 import { updateApplicationStatus } from "@/lib/application-engine/api";
-import { verifiedJobPool, calculateJobMatch, JobOpportunity } from "@/lib/job-discovery/matching-engine";
+import {
+  verifiedJobPool,
+  calculateJobMatch,
+  matchCareerProfileToJob,
+  JobOpportunity,
+} from "@/lib/job-discovery/matching-engine";
 import { starterBundle } from "@/lib/ai/starter-bundle-service";
 import { getDirectJobApplyLinks, JobPortalLinks } from "@/lib/job-discovery";
 import {
@@ -48,6 +53,12 @@ import {
   syncResumeToProfile,
   StudentProfileData,
 } from "@/lib/profile/student-profile-service";
+import {
+  loadCareerProfile,
+  saveCareerProfile,
+  enrichCareerProfileFromResume,
+  type CareerProfileRecord,
+} from "@/lib/profile/career-profile-service";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 
@@ -108,17 +119,87 @@ export default function ApplicationWorkspace() {
   const { user } = useAuth();
   const userId = user?.id || "current";
 
+  const isJobSeeker = user?.role === "job_seeker";
+  const careerStage = user?.careerStage === "professional" ? "professional" : "fresher";
+
   const [currentStep, setCurrentStep] = useState(0);
   const [sessionManager, setSessionManager] = useState<ApplicationSessionManager | null>(null);
+  const [redirectedPortal, setRedirectedPortal] = useState<string | null>(null);
 
   // Resume Prep Modals and Content State
   const [editResumeModalOpen, setEditResumeModalOpen] = useState(false);
   const [analyzeResumeModalOpen, setAnalyzeResumeModalOpen] = useState(false);
   const [resumeText, setResumeText] = useState<string>("");
 
-  // Authenticated student profile
-  const profile = useMemo(() => getStudentProfile(userId), [userId]);
-  const studentFull = useMemo(() => profileToStudentFull(profile), [profile]);
+  // Institutional student profile vs Independent job-seeker career profile
+  const [careerProfile, setCareerProfile] = useState<CareerProfileRecord | null>(null);
+  useEffect(() => {
+    if (isJobSeeker && user) {
+      loadCareerProfile(user.id, careerStage, user.email, user.name).then(setCareerProfile);
+    }
+  }, [isJobSeeker, user, careerStage]);
+
+  const studentProfile = useMemo(() => getStudentProfile(userId), [userId]);
+  const studentFull = useMemo(() => profileToStudentFull(studentProfile), [studentProfile]);
+
+  // Unified adapter so resume template and copy helpers work seamlessly across all 3 stages
+  const profile: StudentProfileData = useMemo(() => {
+    if (isJobSeeker && careerProfile) {
+      return {
+        userId: careerProfile.userId,
+        name: careerProfile.fullName || user?.name || "Candidate",
+        email: careerProfile.email || user?.email || "",
+        department:
+          careerProfile.careerStage === "professional"
+            ? careerProfile.currentDesignation || careerProfile.industry || "Working Professional"
+            : careerProfile.specialization || careerProfile.graduationDegree || "Recent Graduate",
+        semester: 0,
+        yearOfStudy: 0,
+        gpa: 0,
+        attendance: 0,
+        skills: [...careerProfile.technicalSkills, ...careerProfile.softSkills].map((s) => ({
+          name: s,
+          canonicalName: s,
+          level: "Intermediate" as const,
+          source: "student_confirmed" as const,
+          evidence: "Verified Career Profile",
+          verified: true,
+          confirmedAt: careerProfile.updatedAt,
+        })),
+        projects: careerProfile.projects.map((p) => ({
+          title: p.title,
+          description: p.description,
+          technologies: p.technologies,
+          source: "manual" as const,
+        })),
+        internships: careerProfile.internshipExperience.map((it) => ({
+          role: it.role,
+          company: it.company,
+          duration: it.duration,
+          source: "manual" as const,
+        })),
+        certifications: careerProfile.certifications,
+        resumeAnalysis: careerProfile.resumeFileName
+          ? {
+              fileName: careerProfile.resumeFileName,
+              analyzedAt: careerProfile.updatedAt,
+              overallScore: careerProfile.atsScore ?? 82,
+              atsScore: careerProfile.atsScore ?? 82,
+              wordCount: careerProfile.resumeText?.split(/\s+/).length || 300,
+              measurableAchievementsCount: careerProfile.achievements.length,
+              extractedTextSnippet: careerProfile.resumeText?.slice(0, 200) || "",
+            }
+          : undefined,
+        assessmentScores: {
+          quizScore: careerProfile.assessmentScores?.aptitudeScore ?? 0,
+          codingScore: careerProfile.assessmentScores?.codingScore ?? 0,
+          communicationScore: careerProfile.assessmentScores?.communicationScore ?? 0,
+        },
+        lastUpdatedAt: careerProfile.updatedAt,
+      };
+    }
+    return studentProfile;
+  }, [isJobSeeker, careerProfile, user, studentProfile]);
 
   // Resolve Job from verified pool, applications cache, or starter bundle
   const job: JobOpportunity = useMemo(() => {
@@ -149,10 +230,22 @@ export default function ApplicationWorkspace() {
 
     // 3. Try local tracked applications
     try {
+      interface LocalTrackedApp {
+        id?: string;
+        job_id?: string;
+        match_score?: number;
+        raw_job_records?: {
+          id?: string;
+          title?: string;
+          company?: string;
+          location?: string;
+          raw_skills?: string[];
+        };
+      }
       const localAppsRaw = localStorage.getItem(`skillintel_user_apps_${userId}`);
       if (localAppsRaw) {
-        const parsed = JSON.parse(localAppsRaw);
-        const matchedApp = parsed.find((a: any) => a.id === id || a.job_id === id || a.raw_job_records?.id === id);
+        const parsed = JSON.parse(localAppsRaw) as LocalTrackedApp[];
+        const matchedApp = parsed.find((a) => a.id === id || a.job_id === id || a.raw_job_records?.id === id);
         if (matchedApp?.raw_job_records) {
           const r = matchedApp.raw_job_records;
           return {
@@ -185,10 +278,13 @@ export default function ApplicationWorkspace() {
     return getDirectJobApplyLinks(job.title, job.company, job.location, job.applyUrl);
   }, [job]);
 
-  // Match analysis
+  // Match analysis (stage-aware)
   const matchResult = useMemo(() => {
+    if (isJobSeeker && careerProfile) {
+      return matchCareerProfileToJob(job, careerProfile);
+    }
     return calculateJobMatch(job, studentFull, undefined, userId);
-  }, [job, studentFull, userId]);
+  }, [isJobSeeker, careerProfile, job, studentFull, userId]);
 
   const resumeFileName = useMemo(() => {
     return profile.resumeAnalysis?.fileName || `${job.title.replace(/[^a-zA-Z0-9]/g, "")}_v3.pdf`;
@@ -210,7 +306,7 @@ export default function ApplicationWorkspace() {
       const generated = generateDefaultResumeText(profile, job);
       setResumeText(generated);
     }
-  }, [userId, job.id, profile]);
+  }, [userId, job, profile]);
 
   const resumeAnalysis = useMemo(() => {
     if (!resumeText) {
@@ -250,7 +346,13 @@ export default function ApplicationWorkspace() {
     localStorage.setItem(storageKey, newText);
 
     try {
-      await syncResumeToProfile(userId, newText, resumeFileName);
+      if (isJobSeeker && careerProfile) {
+        const enriched = enrichCareerProfileFromResume(careerProfile, newText, resumeFileName);
+        const saved = await saveCareerProfile(enriched);
+        setCareerProfile(saved);
+      } else {
+        await syncResumeToProfile(userId, newText, resumeFileName);
+      }
     } catch (e) {
       console.warn("Could not sync resume to profile", e);
     }
@@ -333,34 +435,125 @@ export default function ApplicationWorkspace() {
     if (currentStep < STEPS.length - 1) {
       setCurrentStep((s) => s + 1);
     } else {
-      handleFinalSubmit("linkedIn");
+      handleOpenExternalPortal("linkedIn");
     }
   };
 
   /**
-   * Final submit action: Directly opens the external website (LinkedIn, Company Portal, etc.)
-   * and simultaneously records the application status as 'applied' in SkillIntel.
+   * Opens the external portal in a new tab and records an external redirect accurately.
+   * Does NOT falsely mark the application as 'submitted' until the user confirms completion.
    */
-  const handleFinalSubmit = async (targetPortal: "linkedIn" | "companyPortal" | "indeed" | "googleJobs" = "linkedIn") => {
+  const handleOpenExternalPortal = async (
+    targetPortal: "linkedIn" | "companyPortal" | "indeed" | "googleJobs" = "linkedIn"
+  ) => {
     const destinationUrl = portalLinks[targetPortal] || portalLinks.linkedIn;
+    const portalLabel =
+      targetPortal === "linkedIn"
+        ? "LinkedIn"
+        : targetPortal === "companyPortal"
+        ? "Company Careers Page"
+        : targetPortal === "indeed"
+        ? "Indeed"
+        : "Google Jobs";
 
-    // 1. Open the legitimate external portal in a new browser tab immediately
     window.open(destinationUrl, "_blank", "noopener,noreferrer");
+    setRedirectedPortal(portalLabel);
 
-    // 2. Persist application state as applied in SkillIntel
     if (sessionManager && id) {
-      await sessionManager.transitionTo("SUBMITTED");
-      await updateApplicationStatus(id, "applied");
+      await sessionManager.transitionTo("BROWSER_OPEN");
+      await sessionManager.logEvent("EXTERNAL_REDIRECT", portalLabel, `Opened ${destinationUrl}`);
     }
 
-    // 3. Update local applications list
+    // Record redirect timestamp in local applications cache without marking as submitted yet
     try {
+      interface LocalAppCacheItem {
+        id?: string;
+        job_id?: string;
+        [key: string]: unknown;
+      }
       const localKey = `skillintel_user_apps_${userId}`;
       const cached = localStorage.getItem(localKey);
-      const list = cached ? JSON.parse(cached) : [];
-      const updated = list.map((a: any) =>
+      const list: LocalAppCacheItem[] = cached ? (JSON.parse(cached) as LocalAppCacheItem[]) : [];
+      const exists = list.some((a) => a.id === id || a.job_id === job.id);
+      const nowIso = new Date().toISOString();
+      const updated = exists
+        ? list.map((a) =>
+            a.id === id || a.job_id === job.id
+              ? {
+                  ...a,
+                  external_redirected_at: nowIso,
+                  external_portal_name: portalLabel,
+                  updated_at: nowIso,
+                }
+              : a
+          )
+        : [
+            {
+              id: id || `app-local-${Date.now()}`,
+              status: "SAVED",
+              match_score: matchResult.overallScore,
+              external_redirected_at: nowIso,
+              external_portal_name: portalLabel,
+              submission_confirmed_by_user: false,
+              created_at: nowIso,
+              updated_at: nowIso,
+              job_id: job.id,
+              raw_job_records: {
+                id: job.id,
+                title: job.title,
+                company: job.company,
+                location: job.location,
+                raw_skills: job.requiredSkills,
+              },
+            },
+            ...list,
+          ];
+      localStorage.setItem(localKey, JSON.stringify(updated));
+    } catch (e) {
+      console.warn("Local redirect tracking skipped", e);
+    }
+
+    toast.info(
+      `Opened ${portalLabel} in a new tab. Return here to confirm once you submit on the site.`
+    );
+  };
+
+  /**
+   * Explicit user-confirmed submission after applying on the external portal.
+   */
+  const handleConfirmSubmitted = async () => {
+    if (sessionManager && id) {
+      await sessionManager.transitionTo("SUBMITTED");
+      await sessionManager.logEvent(
+        "USER_CONFIRMED_SUBMISSION",
+        redirectedPortal || "external_portal",
+        "User confirmed external application submission"
+      );
+      try {
+        await updateApplicationStatus(id, "applied");
+      } catch {
+        // Offline fallback handled below
+      }
+    }
+
+    try {
+      interface LocalAppCacheItem {
+        id?: string;
+        job_id?: string;
+        [key: string]: unknown;
+      }
+      const localKey = `skillintel_user_apps_${userId}`;
+      const cached = localStorage.getItem(localKey);
+      const list: LocalAppCacheItem[] = cached ? (JSON.parse(cached) as LocalAppCacheItem[]) : [];
+      const nowIso = new Date().toISOString();
+      const updated = list.map((a) =>
         a.id === id || a.job_id === job.id
-          ? { ...a, status: "applied", updated_at: new Date().toISOString() }
+          ? {
+              ...a,
+              status: "applied",
+              submission_confirmed_by_user: true,
+              updated_at: nowIso,
+            }
           : a
       );
       localStorage.setItem(localKey, JSON.stringify(updated));
@@ -368,21 +561,30 @@ export default function ApplicationWorkspace() {
       console.warn("Local storage update skipped", e);
     }
 
-    toast.success(
-      `Opening ${targetPortal === "linkedIn" ? "LinkedIn" : "Company"} Application Portal! Your progress has been recorded as 'Applied' in SkillIntel.`
-    );
+    toast.success("Application submission confirmed and recorded in your tracker!");
+    navigate("/applications");
+  };
 
+  const handleSaveNotYetSubmitted = async () => {
+    if (sessionManager && id) {
+      await sessionManager.transitionTo("SUBMISSION_NOT_CONFIRMED");
+    }
+    toast.info("Saved in pipeline as Saved (awaiting submission confirmation).");
     navigate("/applications");
   };
 
   // Helper to copy form fields for assisted application
   const handleCopyProfileDetails = () => {
+    const academicOrRoleLine = isJobSeeker
+      ? careerStage === "professional"
+        ? `Current Role: ${careerProfile?.currentDesignation || "Professional"} (${careerProfile?.totalExperienceYears || 0} yrs exp)`
+        : `Qualification: ${careerProfile?.graduationDegree || "Graduate"} • ${careerProfile?.collegeOrUniversity || ""}`
+      : `Department: ${profile.department} (Semester ${profile.semester}) • CGPA: ${profile.gpa} / 10.0`;
+
     const textToCopy = `
 Candidate Name: ${profile.name}
 Email: ${profile.email}
-Department: ${profile.department} (Semester ${profile.semester})
-College: T. John Institute of Technology, Bangalore
-CGPA: ${profile.gpa} / 10.0
+${academicOrRoleLine}
 Verified Competencies: ${profile.skills.map((s) => s.canonicalName).join(", ")}
 Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
     `.trim();
@@ -457,22 +659,59 @@ Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
       case 2:
         return (
           <div className="space-y-4">
-            <h4 className="font-semibold text-base">Academic & Candidate Eligibility</h4>
-            <div className="p-4 border rounded-lg bg-green-500/5 border-green-500/20">
+            <h4 className="font-semibold text-base">
+              {isJobSeeker ? "Career-Stage Eligibility Check" : "Academic & Candidate Eligibility"}
+            </h4>
+            <div
+              className={`p-4 border rounded-lg ${
+                matchResult.unmetRequirements.length === 0
+                  ? "bg-green-500/5 border-green-500/20"
+                  : "bg-amber-500/5 border-amber-500/20"
+              }`}
+            >
               <p className="text-sm">
-                You are <strong className="text-green-600 dark:text-green-400">ELIGIBLE</strong> for this role.
-                Your academic CGPA ({profile.gpa}/10.0) and portfolio project requirements are fully satisfied.
+                Status:{" "}
+                <strong
+                  className={
+                    matchResult.unmetRequirements.length === 0
+                      ? "text-green-600 dark:text-green-400"
+                      : "text-amber-600 dark:text-amber-400"
+                  }
+                >
+                  {matchResult.eligibilityStatus.toUpperCase()}
+                </strong>{" "}
+                —{" "}
+                {isJobSeeker
+                  ? careerStage === "professional"
+                    ? `Evaluated against ${careerProfile?.totalExperienceYears ?? 0} yrs experience and portfolio impact.`
+                    : `Evaluated against ${careerProfile?.graduationDegree || "your graduation profile"} and project portfolio.`
+                  : `Your academic CGPA (${profile.gpa}/10.0) and portfolio project requirements are evaluated transparently.`}
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
+              {isJobSeeker ? (
+                <div className="p-3 border rounded bg-muted/30">
+                  <span className="text-muted-foreground">
+                    {careerStage === "professional" ? "Experience Requirement:" : "Education Qualification:"}
+                  </span>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {careerStage === "professional"
+                      ? `${job.minExperienceYears ?? 0}+ yrs (Current: ${careerProfile?.totalExperienceYears ?? 0} yrs)`
+                      : careerProfile?.graduationDegree || "Add degree in onboarding"}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 border rounded bg-muted/30">
+                  <span className="text-muted-foreground">Required GPA / CGPA:</span>
+                  <div className="font-semibold text-foreground mt-0.5">{job.minGpa || 2.5} (Current: {profile.gpa})</div>
+                </div>
+              )}
               <div className="p-3 border rounded bg-muted/30">
-                <span className="text-muted-foreground">Required GPA / CGPA:</span>
-                <div className="font-semibold text-foreground mt-0.5">{job.minGpa || 2.5} (Current: {profile.gpa})</div>
-              </div>
-              <div className="p-3 border rounded bg-muted/30">
-                <span className="text-muted-foreground">Projects Required:</span>
-                <div className="font-semibold text-foreground mt-0.5">{job.minProjects || 1} (Completed: {profile.projects.length})</div>
+                <span className="text-muted-foreground">Projects / Portfolio:</span>
+                <div className="font-semibold text-foreground mt-0.5">
+                  {job.minProjects || 1} recommended (Documented: {profile.projects.length})
+                </div>
               </div>
             </div>
           </div>
@@ -627,12 +866,28 @@ Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
                 <div className="font-semibold text-foreground truncate">{profile.email}</div>
               </div>
               <div className="p-2.5 border rounded bg-muted/30">
-                <span className="text-muted-foreground text-[10px]">Institution & Department:</span>
-                <div className="font-semibold text-foreground">T. John Institute • {profile.department}</div>
+                <span className="text-muted-foreground text-[10px]">
+                  {isJobSeeker ? "Pathway / Specialization:" : "Institution & Department:"}
+                </span>
+                <div className="font-semibold text-foreground truncate">
+                  {isJobSeeker ? profile.department : `T. John Institute • ${profile.department}`}
+                </div>
               </div>
               <div className="p-2.5 border rounded bg-muted/30">
-                <span className="text-muted-foreground text-[10px]">CGPA & Semester:</span>
-                <div className="font-semibold text-foreground">{profile.gpa} / 10.0 • Sem {profile.semester}</div>
+                <span className="text-muted-foreground text-[10px]">
+                  {isJobSeeker
+                    ? careerStage === "professional"
+                      ? "Experience & Achievements:"
+                      : "Graduation & Projects:"
+                    : "CGPA & Semester:"}
+                </span>
+                <div className="font-semibold text-foreground">
+                  {isJobSeeker
+                    ? careerStage === "professional"
+                      ? `${careerProfile?.totalExperienceYears ?? 0} yrs • ${careerProfile?.achievements.length ?? 0} achievements`
+                      : `${careerProfile?.graduationYear || "Recent Grad"} • ${profile.projects.length} projects`
+                    : `${profile.gpa} / 10.0 • Sem ${profile.semester}`}
+                </div>
               </div>
             </div>
           </div>
@@ -653,19 +908,19 @@ Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
                 <strong>LinkedIn</strong> or the employer portal.
               </p>
 
-              {/* DIRECT LINKEDIN LAUNCH BUTTON (Addresses user's explicit request) */}
+              {/* DIRECT LINKEDIN LAUNCH BUTTON */}
               <div className="pt-2 max-w-sm mx-auto space-y-2">
                 <Button
                   className="w-full gap-2 bg-[#0A66C2] hover:bg-[#084e96] text-white font-semibold py-6 shadow-md"
                   size="lg"
-                  onClick={() => handleFinalSubmit("linkedIn")}
+                  onClick={() => handleOpenExternalPortal("linkedIn")}
                 >
                   <Linkedin className="h-5 w-5 fill-current" />
-                  Apply Directly on LinkedIn <ExternalLink className="h-4 w-4 ml-1" />
+                  Open on LinkedIn <ExternalLink className="h-4 w-4 ml-1" />
                 </Button>
 
                 <p className="text-[11px] text-muted-foreground">
-                  Opens live LinkedIn job application in a new tab & records your progress in SkillIntel.
+                  Opens live LinkedIn job search/posting in a new tab and logs an external redirect.
                 </p>
               </div>
             </div>
@@ -673,14 +928,14 @@ Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
             {/* Alternative Direct Portals */}
             <div className="space-y-2 pt-1">
               <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                Or Apply via Alternative Official Portals:
+                Or Open via Alternative Official Portals:
               </span>
               <div className="grid sm:grid-cols-3 gap-2.5">
                 <Button
                   variant="outline"
                   size="sm"
                   className="text-xs h-10 gap-2 border-border justify-start"
-                  onClick={() => handleFinalSubmit("companyPortal")}
+                  onClick={() => handleOpenExternalPortal("companyPortal")}
                 >
                   <Globe className="h-4 w-4 text-primary" />
                   Company Careers Page <ExternalLink className="h-3 w-3 ml-auto text-muted-foreground" />
@@ -690,7 +945,7 @@ Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
                   variant="outline"
                   size="sm"
                   className="text-xs h-10 gap-2 border-border justify-start"
-                  onClick={() => handleFinalSubmit("indeed")}
+                  onClick={() => handleOpenExternalPortal("indeed")}
                 >
                   <Building className="h-4 w-4 text-purple-600" />
                   Indeed Job Portal <ExternalLink className="h-3 w-3 ml-auto text-muted-foreground" />
@@ -700,10 +955,41 @@ Active Resume: ${profile.resumeAnalysis?.fileName || "Available upon request"}
                   variant="outline"
                   size="sm"
                   className="text-xs h-10 gap-2 border-border justify-start"
-                  onClick={() => handleFinalSubmit("googleJobs")}
+                  onClick={() => handleOpenExternalPortal("googleJobs")}
                 >
                   <Search className="h-4 w-4 text-amber-600" />
                   Google Jobs Portal <ExternalLink className="h-3 w-3 ml-auto text-muted-foreground" />
+                </Button>
+              </div>
+            </div>
+
+            {/* Honest Explicit Submission Confirmation Box */}
+            <div className="p-4 rounded-xl border border-border bg-muted/30 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <p className="font-semibold text-foreground">
+                    {redirectedPortal
+                      ? `External Portal Opened (${redirectedPortal}) — Confirm Actual Submission`
+                      : "Record Your Final Application Outcome"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    Opening an external website does not submit your application automatically. Only click confirm
+                    below after you have actually submitted your application on the employer site.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" className="gap-1.5 text-xs" onClick={handleConfirmSubmitted}>
+                  <Check className="h-3.5 w-3.5" /> Yes, Confirm Application Submitted
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs"
+                  onClick={handleSaveNotYetSubmitted}
+                >
+                  Save to Pipeline (Not Yet Submitted)
                 </Button>
               </div>
             </div>

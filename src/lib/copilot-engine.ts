@@ -11,6 +11,12 @@ import {
   CuratedCareerPath,
 } from "./ai/starter-bundle-service";
 import { getRoleGuidance } from "./ai/prompts/skillintel-master-prompt";
+import type { CareerProfileRecord } from "./profile/career-profile-service";
+import {
+  calculateFresherReadiness,
+  calculateProfessionalReadiness,
+} from "./readiness-engines";
+import { discoverJobsForCareerProfile } from "./job-discovery/matching-engine";
 
 export interface CopilotMessage {
   id: string;
@@ -136,8 +142,19 @@ export function generateResponse(
   const missingSkills = allSkills.filter((s) => !studentSkillNames.includes(s));
   const readiness = getReadinessMessage(prediction.score);
 
-  // 1. Student Lookup by USN or Name from verified 30-student roster
+  const isStaff =
+    userRole === "faculty" ||
+    userRole === "placement" ||
+    userRole === "admin" ||
+    userRole === "teacher";
+
+  // 1. Student Lookup by USN or Name from verified 30-student roster (staff only)
   if (intent === "student_lookup") {
+    if (!isStaff) {
+      return `### 🔒 Institutional Roster Access Restricted
+
+Only **Faculty**, **Placement Officers**, and **Administrators** can inspect individual student roster records. You can review your own profile, skill gaps, and readiness metrics from your Student Dashboard.`;
+    }
     const match = lookupVerifiedStudent(message);
     if (match) {
       return `### 📋 Verified Student Record: ${match.full_name}
@@ -168,8 +185,13 @@ export function generateResponse(
     }
   }
 
-  // 2. Dataset Roster Query
+  // 2. Dataset Roster Query (staff only)
   if (intent === "dataset_roster") {
+    if (!isStaff) {
+      return `### 🔒 Institutional Roster Access Restricted
+
+Only **Faculty**, **Placement Officers**, and **Administrators** can view the full verified student roster. Ask me about **your readiness score**, **skill gaps**, **placement drives**, or **career pathways** instead!`;
+    }
     const count = starterBundle.students.length;
     return `### 📊 SkillIntel Verified Student Roster
 
@@ -461,4 +483,147 @@ ${prediction.factors.map((f) => `- **${f.name}**: ${Math.round(f.value)}% (Weigh
 
 How would you like to proceed?`;
   }
+}
+
+/**
+ * Career-stage-aware Copilot generator for Independent Freshers and Working Professionals.
+ * Grounded strictly in the user's own CareerProfileRecord without exposing institutional student data.
+ */
+export function generateStageAwareResponse(
+  message: string,
+  profile: CareerProfileRecord
+): string {
+  const intent = detectIntent(message);
+  const isPro = profile.careerStage === "professional";
+
+  // Security isolation: independent job seekers cannot query institutional rosters
+  if (intent === "dataset_roster" || intent === "student_lookup") {
+    return `### 🔒 Access Scope Notice
+
+Institutional student rosters and academic records are restricted to authorized campus staff and students.
+
+I can help **${profile.fullName}** with ${
+      isPro
+        ? "career growth, job switching, role transitions, experience positioning, and senior interview preparation"
+        : "first-job readiness, entry-level roles, resume optimization, skill gaps, and interview preparation"
+    }.`;
+  }
+
+  const readiness = isPro
+    ? calculateProfessionalReadiness(profile)
+    : calculateFresherReadiness(profile);
+  const allSkills = [...profile.technicalSkills, ...profile.softSkills];
+  const careers = recommendCareers(allSkills);
+  const jobs = discoverJobsForCareerProfile(profile);
+  const topJob = jobs[0];
+
+  if (intent === "skill_python") return formatResources("Python");
+  if (intent === "skill_sql") return formatResources("SQL");
+  if (intent === "skill_ml") return formatResources("Machine Learning");
+  if (intent === "skill_stats") return formatResources("Statistics");
+  if (intent === "skill_dl") return formatResources("Deep Learning");
+  if (intent === "skill_powerbi") return formatResources("Power BI");
+  if (intent === "skill_java") return formatResources("Java");
+  if (intent === "skill_js") return formatResources("JavaScript");
+
+  if (intent === "career_data_scientist") return formatStructuredCareerPath("Data Scientist", allSkills);
+  if (intent === "career_data_analyst") return formatStructuredCareerPath("Data Analyst", allSkills);
+  if (intent === "career_data_engineer") return formatStructuredCareerPath("Data Engineer", allSkills);
+  if (intent === "career_swe") return formatStructuredCareerPath("Software Engineer", allSkills);
+  if (intent === "career_mle") return formatStructuredCareerPath("Machine Learning Engineer", allSkills);
+
+  if (intent === "readiness") {
+    const pendingList = readiness.factors
+      .filter((f) => f.status === "Pending Information")
+      .map((f) => `- ⏳ **${f.name}** — ${f.description}`)
+      .join("\n");
+
+    return `### 📈 ${isPro ? "Professional Career Growth" : "Fresher Job"} Readiness: ${readiness.score}/100
+
+**Status:** ${readiness.label}
+${readiness.summary}
+
+**Assessed Factors:**
+${readiness.factors
+  .filter((f) => f.status === "Assessed")
+  .map((f) => `- ✅ **${f.name}:** ${f.contribution}/${f.maxPoints} pts (${f.description})`)
+  .join("\n")}
+
+${pendingList ? `**Pending Information (Not Fabricated):**\n${pendingList}\n` : ""}
+**Next Steps:**
+- ${topJob ? `Focus on matching missing skills for **${topJob.title}** at **${topJob.company}** (${topJob.match.overallScore}% fit).` : "Complete any pending profile sections in Career Onboarding."}`;
+  }
+
+  if (intent === "resume") {
+    return `### 📄 Resume & ATS Guidance (${isPro ? "Working Professional" : "Fresher"})
+
+- **Active Resume:** ${profile.resumeFileName || "Not yet uploaded"}
+- **Current ATS Score:** ${profile.atsScore !== null ? `${profile.atsScore}%` : "Pending Analysis (Upload or paste in Resume Analyzer)"}
+- **Documented Technical Skills:** ${profile.technicalSkills.join(", ") || "None added yet"}
+
+**Stage-Specific Improvements:**
+${
+  isPro
+    ? `1. Quantify impact in your ${profile.experiences.length} listed role(s) (latency reductions, revenue/cost impact, team mentoring).\n2. Highlight transition alignment toward ${profile.preferences.preferredRoles[0] || "your target senior role"}.`
+    : `1. Lead with your strongest projects (${profile.projects.length} documented) and verified technical stack.\n2. Tailor missing role keywords inside **Resume Prep** in the Application Workspace.`
+}`;
+  }
+
+  if (intent === "skill_gap" || intent === "study_plan") {
+    const missing = Array.from(new Set(jobs.flatMap((j) => j.match.missingSkills))).slice(0, 6);
+    return `### 🎯 ${isPro ? "Upskilling & Transition Roadmap" : "Fresher Skill Gap Analysis"}
+
+- **Current Verified Skills (${allSkills.length}):** ${allSkills.join(", ") || "None recorded"}
+- **Top Target Track:** ${careers[0]?.role || profile.preferences.preferredRoles[0] || "Software / Data"} (${careers[0]?.matchScore ?? 0}% skill match)
+- **Missing Priority Skills:** ${missing.length > 0 ? missing.join(", ") : "No major gaps detected in current matches"}
+
+**Recommended Action Plan:**
+1. Open **Learning Resources** or ask me *"Where can I learn ${missing[0] || "Python"}"* for curated guides.
+2. ${isPro ? "Pair upskilling with a measurable workplace deliverable or certification." : "Build one end-to-end portfolio project demonstrating the missing skill."}`;
+  }
+
+  if (intent === "job_search" || intent === "career_general") {
+    return `### 💼 Recommended Opportunities (${isPro ? "Experienced / Switch" : "Fresher / Entry-Level"})
+
+${jobs
+  .slice(0, 4)
+  .map(
+    (j) =>
+      `- **${j.title}** @ ${j.company} (${j.location}) — **${j.match.overallScore}% Fit** (${j.match.eligibilityStatus} • ${j.verificationStatus || "VERIFIED"})`
+  )
+  .join("\n")}
+
+**External Search Links for ${profile.preferences.preferredRoles[0] || (isPro ? "Senior Engineer" : "Graduate Software Engineer")}:**
+${formatJobLinks(profile.preferences.preferredRoles[0] || (isPro ? "Senior Engineer" : "Graduate Software Engineer"))}
+
+Open **Applications** or **Application Workspace** to customize your resume and track submissions accurately.`;
+  }
+
+  if (intent === "interview") {
+    return `### 🎤 Interview Strategy (${isPro ? "Experienced & Leadership Track" : "Fresher & Entry-Level Track"})
+
+${
+  isPro
+    ? `Focus on system design trade-offs, measurable achievements (${profile.achievements.length} documented), stakeholder communication, and role-transition stories.`
+    : `Focus on core fundamentals (${profile.technicalSkills.slice(0, 4).join(", ") || "Python, SQL, DSA"}), walking clearly through your ${profile.projects.length} project(s), and behavioral STAR answers.`
+}
+
+Launch the **Interview Simulator** from the sidebar to practice stage-relevant technical and HR rounds.`;
+  }
+
+  return `### 🤖 SkillIntel AI Career Assistant (${isPro ? "Working Professional" : "Fresher"} Mode)
+
+**Profile Grounding:** ${profile.fullName} • ${readiness.score}/100 Readiness (${readiness.label})
+${
+  isPro
+    ? `- **Experience:** ${profile.totalExperienceYears} yrs • ${profile.currentDesignation || "Role pending"}`
+    : `- **Education:** ${profile.graduationDegree || "Qualification pending"}`
+}
+
+**Try asking me:**
+- *"What is my readiness score?"* — Stage-calibrated 100-pt breakdown
+- *"What skills am I missing?"* — Targeted skill gaps & roadmap
+- *"Find jobs for me"* — ${isPro ? "Job-switch & senior opportunities" : "Entry-level & graduate trainee roles"}
+- *"Give me resume improvement tips"* — Grounded in your ATS status
+- *"Help me prepare for interviews"*`;
 }

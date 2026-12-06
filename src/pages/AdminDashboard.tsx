@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { StatCard } from "@/components/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,10 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Input } from "@/components/ui/input";
 import { useDataset } from "@/hooks/use-dataset";
-import { useAuth } from "@/lib/auth-context";
+import { usePlacementStore } from "@/lib/placement-store";
 import { supabase } from "@/integrations/supabase/client";
-import { Users, Database, BarChart3, Brain, Shield, Search, Building2, TrendingUp } from "lucide-react";
+import { Users, BarChart3, Brain, Shield, BookOpen, Activity } from "lucide-react";
 import { DashboardBanner } from "@/components/DashboardBanner";
+import { AcademicPlacementBridgeCard } from "@/components/AcademicPlacementBridgeCard";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
@@ -33,41 +35,44 @@ interface UserWithRole {
 }
 
 export default function AdminDashboard() {
-  const { user } = useAuth();
   const { data, isLoading } = useDataset();
+  const { drives } = usePlacementStore();
   const [allUsers, setAllUsers] = useState<UserWithRole[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
 
-  console.log("User Role:", user?.role);
-
-  // Fetch ALL users with their roles (admin-specific data)
+  // Fetch ALL users with safe offline/error handling
   useEffect(() => {
+    let active = true;
     async function fetchAllUsers() {
       setUsersLoading(true);
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, full_name, department, user_id");
+      try {
+        const [{ data: profiles }, { data: roles }] = await Promise.all([
+          supabase.from("profiles").select("id, full_name, department, user_id"),
+          supabase.from("user_roles").select("user_id, role"),
+        ]);
 
-      const { data: roles } = await supabase
-        .from("user_roles")
-        .select("user_id, role");
+        const roleMap = new Map((roles ?? []).map((r) => [r.user_id, r.role]));
+        const users: UserWithRole[] = (profiles ?? []).map((p) => ({
+          id: p.id,
+          full_name: p.full_name,
+          email: "",
+          department: p.department,
+          role: roleMap.get(p.user_id) ?? "student",
+        }));
 
-      const roleMap = new Map((roles ?? []).map((r) => [r.user_id, r.role]));
-
-      const users: UserWithRole[] = (profiles ?? []).map((p) => ({
-        id: p.id,
-        full_name: p.full_name,
-        email: "",
-        department: p.department,
-        role: roleMap.get(p.user_id) ?? "student",
-      }));
-
-      setAllUsers(users);
-      setUsersLoading(false);
-      console.log("Admin Data Loaded - All Users:", users.length);
+        if (active) setAllUsers(users);
+      } catch (err) {
+        console.warn("Admin user fetch skipped (offline fallback):", err);
+        if (active) setAllUsers([]);
+      } finally {
+        if (active) setUsersLoading(false);
+      }
     }
     fetchAllUsers();
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (isLoading || !data) {
@@ -109,16 +114,40 @@ export default function AdminDashboard() {
         <DashboardBanner
           icon={Shield}
           title="Admin Dashboard"
-          description="Full system control — manage users, monitor platform health, and access all analytics."
+          description="Full system governance — oversee roles, academic-to-placement readiness pipelines, and telemetry metrics."
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Link to="/academic-hub">
+                <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                  <BookOpen className="h-3.5 w-3.5" /> Academic Hub
+                </Button>
+              </Link>
+              <Link to="/model-metrics">
+                <Button size="sm" className="gap-1.5 text-xs">
+                  <Activity className="h-3.5 w-3.5" /> Model Validation
+                </Button>
+              </Link>
+            </div>
+          }
         />
 
         {/* Admin-specific stats: all users across roles */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard title="Total Users" value={allUsers.length} icon={Users} subtitle="All roles" />
+          <StatCard title="Total Users" value={allUsers.length > 0 ? allUsers.length : students.length} icon={Users} subtitle={allUsers.length > 0 ? "Cloud DB roles" : "Institutional roster"} />
           <StatCard title="Students" value={roleCounts["student"] || students.length} icon={BarChart3} />
           <StatCard title="Faculty & Staff" value={(roleCounts["faculty"] || 0) + (roleCounts["placement"] || 0)} icon={Shield} />
           <StatCard title="Skills in DB" value={skills.length} icon={Brain} />
         </div>
+
+        <AcademicPlacementBridgeCard
+          activeRole="admin"
+          metrics={{
+            totalStudents: students.length,
+            atRiskStudents: students.filter((s) => s.riskStatus === "at-risk").length,
+            placementReadyStudents: students.filter((s) => s.jobReadyScore >= 70).length,
+            openDrives: drives.filter((d) => d.status === "open").length,
+          }}
+        />
 
         <div className="grid lg:grid-cols-2 gap-6">
           {/* Role Distribution */}

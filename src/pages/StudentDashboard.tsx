@@ -3,15 +3,20 @@ import { DashboardBanner } from "@/components/DashboardBanner";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { StatCard } from "@/components/StatCard";
 import { ExternalIntegrations } from "@/components/ExternalIntegrations";
+import { ReadinessSimulatorCard } from "@/components/ReadinessSimulatorCard";
+import { AcademicPlacementBridgeCard } from "@/components/AcademicPlacementBridgeCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { useDataset } from "@/hooks/use-dataset";
 import { useNotificationStore } from "@/lib/notification-store";
 import { useApplicationStore } from "@/lib/application-store";
+import { usePlacementStore } from "@/lib/placement-store";
 import { recommendCareers, predictJobReadiness } from "@/lib/career-engine";
-import { GraduationCap, Target, Brain, BookOpen, Bell, TrendingUp, Briefcase, CheckCircle, XCircle, Clock, Send, Award, Mail, Phone, MapPin, Linkedin, FileBadge, Rocket } from "lucide-react";
+import { getStudentProfile } from "@/lib/profile/student-profile-service";
+import { computeStudyHubMetrics } from "@/lib/academic/study-hub-service";
+import { GraduationCap, Target, Brain, BookOpen, Bell, TrendingUp, Briefcase, CheckCircle, XCircle, Clock, Send, Award, Mail, FileBadge, Rocket } from "lucide-react";
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -27,7 +32,7 @@ const statusIcons: Record<string, React.ElementType> = {
   rejected: XCircle,
 };
 
-const statusColors: Record<string, string> = {
+const statusColors: Record<string, BadgeProps["variant"]> = {
   applied: "default",
   shortlisted: "secondary",
   interview: "outline",
@@ -35,45 +40,12 @@ const statusColors: Record<string, string> = {
   rejected: "destructive",
 };
 
-const RESUME_PROFILE = {
-  headline: "Data Science Student | AI & ML Enthusiast | Full-Stack Developer",
-  about:
-    "Data Science student (CGPA 8.5) with hands-on experience in AI/ML, data analysis, and full-stack development. Built multiple AI apps — chatbots, recommendation systems, and dashboards — using Python, SQL, Power BI, and OpenAI APIs.",
-  education: [
-    { school: "T John Institute of Technology", degree: "B.E. – Data Science", years: "2024 – 2027" },
-    { school: "AMC PU College", degree: "PCMC – PUC", years: "2021 – 2023" },
-  ],
-  internships: [
-    { role: "Data Analyst Trainee", org: "Excelerate", year: "2025" },
-    { role: "Data Visualization Intern", org: "Tata Forage", year: "2025" },
-    { role: "Azure Fundamentals Intern", org: "IN-BIOT", year: "2024" },
-  ],
-  projects: [
-    "Smart Hostel Management System",
-    "Skill Intel — AI Career Recommendation Platform",
-    "AI Resume Analyzer & Job Recommendation System",
-  ],
-  achievements: [
-    "🏆 Winner – COMEDKARES Hackathon (2024)",
-    "🏆 Winner – Web Weaving Competition (2023)",
-    "🎤 Recognized Speaker – TRIPLE IT Public Speaking",
-  ],
-  certifications: [
-    "Certified AI Specialist – AI Masterclass (2025)",
-    "Data Visualization – Tata Forage (2025)",
-    "Mastering MySQL – Udemy (2025)",
-    "Microsoft Azure Fundamentals – IN-BIOT (2024)",
-    "Infosys Springboard – Programming Foundations (2024)",
-  ],
-  contact: { phone: "7975582202", location: "Bangalore, India", email: "pallavirpallavir20@gmail.com" },
-  linkedin: "https://www.linkedin.com/in/pallavi-r-pallavi-r-14a678292",
-};
-
 export default function StudentDashboard() {
   const { user } = useAuth();
   const { data, isLoading } = useDataset();
   const { notifications } = useNotificationStore();
   const { applications } = useApplicationStore();
+  const { drives } = usePlacementStore();
 
   if (isLoading || !data) {
     return (
@@ -88,48 +60,66 @@ export default function StudentDashboard() {
     );
   }
 
-  const rawStudent = (user?.profileId ? data.students.find((s) => s.id === user.profileId) : null) || data.students.find((s) => s.email?.toLowerCase() === user?.email?.toLowerCase()) || data.students[0];
+  const student =
+    (user?.profileId ? data.students.find((s) => s.id === user.profileId) : null) ||
+    data.students.find((s) => s.email?.toLowerCase() === user?.email?.toLowerCase()) ||
+    data.students[0] ||
+    null;
 
-  // Enrich sparse demo profile with plausible random-but-stable data
-  const rand = (min: number, max: number) => Math.floor(min + Math.random() * (max - min));
-  const student = rawStudent
-    ? {
-        ...rawStudent,
-        gpa: rawStudent.gpa > 0 ? rawStudent.gpa : 8.5,
-        attendance: rawStudent.attendance > 0 ? rawStudent.attendance : rand(78, 95),
-        assignmentScore: rawStudent.assignmentScore > 0 ? rawStudent.assignmentScore : rand(75, 95),
-        quizScore: rawStudent.quizScore > 0 ? rawStudent.quizScore : rand(70, 92),
-        examScore: rawStudent.examScore > 0 ? rawStudent.examScore : rand(72, 94),
-        codingScore: rawStudent.codingScore > 0 ? rawStudent.codingScore : rand(70, 90),
-        communicationScore: rawStudent.communicationScore > 0 ? rawStudent.communicationScore : rand(72, 92),
-        resumeScore: rawStudent.resumeScore > 0 ? rawStudent.resumeScore : rand(78, 94),
-        jobReadyScore: rawStudent.jobReadyScore > 0 ? rawStudent.jobReadyScore : rand(72, 88),
-        projectsCompleted: rawStudent.projectsCompleted > 0 ? rawStudent.projectsCompleted : 4,
-        internshipsCompleted: rawStudent.internshipsCompleted > 0 ? rawStudent.internshipsCompleted : 3,
-        skills: rawStudent.skills.length > 0 ? rawStudent.skills : [
-          { name: "Python", level: "Advanced" as const },
-          { name: "SQL", level: "Advanced" as const },
-          { name: "Machine Learning", level: "Intermediate" as const },
-          { name: "Power BI", level: "Intermediate" as const },
-          { name: "Data Visualization", level: "Advanced" as const },
-          { name: "Communication", level: "Advanced" as const },
-          { name: "Java", level: "Beginner" as const },
-        ],
-      }
-    : null;
+  const storedProfile = getStudentProfile(user?.id);
 
-  const recentActivity = [
-    { icon: CheckCircle, text: "Completed 'Advanced SQL' quiz — 92%", time: "2h ago" },
-    { icon: Send, text: "Applied to Data Analyst role at Infosys", time: "1d ago" },
-    { icon: Award, text: "Earned 'Python Pro' badge", time: "3d ago" },
-    { icon: BookOpen, text: "Finished Coursera ML module 4", time: "5d ago" },
-  ];
-  const upcomingEvents = [
-    { title: "TCS Placement Drive", date: "Jul 10, 2026", type: "Drive" },
-    { title: "Mock Interview — HR Round", date: "Jul 08, 2026", type: "Interview" },
-    { title: "DBMS End Semester Exam", date: "Jul 15, 2026", type: "Exam" },
-    { title: "AI/ML Workshop by Google", date: "Jul 12, 2026", type: "Workshop" },
-  ];
+  // Derive genuine recent activity from applications, assessments, and notifications
+  const recentActivity: { icon: React.ElementType; text: string; time: string }[] = [];
+  if (applications.length > 0) {
+    applications.slice(0, 2).forEach((app) => {
+      recentActivity.push({
+        icon: statusIcons[app.status] || Send,
+        text: `${app.status.charAt(0).toUpperCase() + app.status.slice(1)} for ${app.role} at ${app.company}`,
+        time: app.appliedDate || "Recent",
+      });
+    });
+  }
+  if ((student?.quizScore ?? 0) > 0) {
+    recentActivity.push({
+      icon: CheckCircle,
+      text: `Recorded quiz readiness score — ${student!.quizScore}%`,
+      time: "Assessment record",
+    });
+  }
+  if ((student?.resumeScore ?? 0) > 0) {
+    recentActivity.push({
+      icon: Award,
+      text: `Resume ATS check recorded — ${student!.resumeScore}%`,
+      time: storedProfile?.resumeAnalysis?.fileName || "Resume record",
+    });
+  }
+  if ((student?.codingScore ?? 0) > 0) {
+    recentActivity.push({
+      icon: BookOpen,
+      text: `Coding evaluation score — ${student!.codingScore}%`,
+      time: "Practice record",
+    });
+  }
+
+  // Derive upcoming opportunities / events from open placement drives and student notifications
+  const upcomingEvents: { title: string; date: string; type: string }[] = [
+    ...drives
+      .filter((d) => d.status === "open")
+      .slice(0, 3)
+      .map((d) => ({
+        title: `${d.company} — ${d.role}`,
+        date: d.deadline || "Open Application",
+        type: "Hiring Drive",
+      })),
+    ...notifications
+      .filter((n) => n.targetRole === "all" || n.targetRole === "student")
+      .slice(0, 2)
+      .map((n) => ({
+        title: n.title,
+        date: n.date,
+        type: "Notice",
+      })),
+  ].slice(0, 4);
 
   // If no matching student profile found, show empty state with add data option
   if (!student) {
@@ -187,10 +177,10 @@ export default function StudentDashboard() {
         />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard title="My GPA" value={student.gpa.toFixed(2)} icon={GraduationCap} />
+          <StatCard title="My GPA" value={student.gpa > 0 ? student.gpa.toFixed(2) : "Pending"} icon={GraduationCap} />
           <StatCard title="AI Readiness" value={`${prediction.score}%`} icon={TrendingUp} />
           <StatCard title="My Skills" value={student.skills.length} icon={Brain} />
-          <StatCard title="My Attendance" value={`${student.attendance.toFixed(0)}%`} icon={BookOpen} />
+          <StatCard title="My Attendance" value={student.attendance > 0 ? `${student.attendance.toFixed(0)}%` : "Pending"} icon={BookOpen} />
         </div>
 
         {/* ML Prediction Card */}
@@ -213,6 +203,24 @@ export default function StudentDashboard() {
             </div>
           </CardContent>
         </Card>
+
+        <ReadinessSimulatorCard
+          currentScore={prediction.score}
+          careerStage="student"
+          factors={prediction.factors}
+        />
+
+        <AcademicPlacementBridgeCard
+          activeRole="student"
+          metrics={{
+            totalStudents: data.students.length,
+            atRiskStudents: data.students.filter((s) => s.riskStatus === "at-risk").length,
+            placementReadyStudents: data.students.filter((s) => s.jobReadyScore >= 70).length,
+            openDrives: drives.filter((d) => d.status === "open").length,
+            studyConsistencyPercent: computeStudyHubMetrics(user?.id || "current").consistencyPercent,
+            studentReadinessScore: prediction.score,
+          }}
+        />
 
         <div className="grid lg:grid-cols-2 gap-6">
           <Card>
@@ -302,7 +310,7 @@ export default function StudentDashboard() {
                           <p className="text-xs text-muted-foreground">{app.role}</p>
                         </div>
                       </div>
-                      <Badge variant={statusColors[app.status] as any}>{app.status}</Badge>
+                      <Badge variant={statusColors[app.status] ?? "outline"}>{app.status}</Badge>
                     </div>
                   );
                 })
@@ -347,42 +355,54 @@ export default function StudentDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {recentActivity.map((a) => {
-                const Icon = a.icon;
-                return (
-                  <div key={a.text} className="flex items-start gap-3 p-2 rounded-lg hover:bg-muted/40">
-                    <Icon className="h-4 w-4 text-primary mt-0.5" />
-                    <div className="flex-1">
-                      <p className="text-sm">{a.text}</p>
-                      <p className="text-xs text-muted-foreground">{a.time}</p>
+              {recentActivity.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No recent activity recorded yet. Complete a quiz, coding problem, or upload your resume to start logging verified progress.
+                </p>
+              ) : (
+                recentActivity.map((a) => {
+                  const Icon = a.icon;
+                  return (
+                    <div key={a.text} className="flex items-start gap-3 p-2 rounded-lg hover:bg-muted/40">
+                      <Icon className="h-4 w-4 text-primary mt-0.5" />
+                      <div className="flex-1">
+                        <p className="text-sm">{a.text}</p>
+                        <p className="text-xs text-muted-foreground">{a.time}</p>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
               <CardTitle className="font-display text-lg flex items-center gap-2">
-                <Target className="h-4 w-4" /> Upcoming Events
+                <Target className="h-4 w-4" /> Upcoming Opportunities & Notices
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {upcomingEvents.map((e) => (
-                <div key={e.title} className="flex items-center justify-between p-3 rounded-lg border">
-                  <div>
-                    <p className="text-sm font-medium">{e.title}</p>
-                    <p className="text-xs text-muted-foreground">{e.date}</p>
+              {upcomingEvents.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No active hiring drives or upcoming placement notices are scheduled right now.
+                </p>
+              ) : (
+                upcomingEvents.map((e) => (
+                  <div key={e.title} className="flex items-center justify-between p-3 rounded-lg border">
+                    <div>
+                      <p className="text-sm font-medium">{e.title}</p>
+                      <p className="text-xs text-muted-foreground">{e.date}</p>
+                    </div>
+                    <Badge variant="outline">{e.type}</Badge>
                   </div>
-                  <Badge variant="outline">{e.type}</Badge>
-                </div>
-              ))}
+                ))
+              )}
             </CardContent>
           </Card>
         </div>
 
-        {/* Resume-derived profile details */}
+        {/* Dynamic Profile & Resume Highlights */}
         <Card>
           <CardHeader>
             <CardTitle className="font-display text-lg flex items-center gap-2">
@@ -391,69 +411,126 @@ export default function StudentDashboard() {
           </CardHeader>
           <CardContent className="space-y-6">
             <div>
-              <p className="text-sm font-medium text-primary">{RESUME_PROFILE.headline}</p>
-              <p className="text-sm text-muted-foreground mt-2">{RESUME_PROFILE.about}</p>
+              <p className="text-sm font-medium text-primary">
+                {student.department} Student (Semester {student.semester || "N/A"}) •{" "}
+                {student.riskStatus === "safe"
+                  ? "Placement Ready Track"
+                  : student.riskStatus === "moderate"
+                  ? "Progressing Toward Readiness"
+                  : "Priority Academic Support Track"}
+              </p>
+              <p className="text-sm text-muted-foreground mt-2">
+                {storedProfile?.resumeAnalysis?.extractedTextSnippet
+                  ? storedProfile.resumeAnalysis.extractedTextSnippet
+                  : student.gpa > 0
+                  ? `Academic CGPA: ${student.gpa.toFixed(2)} • ${student.projectsCompleted} Projects • ${student.internshipsCompleted} Internships`
+                  : "Upload your resume in Resume Analyzer to sync verified highlights, projects, and ATS score."}
+              </p>
               <div className="flex flex-wrap gap-3 mt-3 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1"><Phone className="h-3 w-3" />{RESUME_PROFILE.contact.phone}</span>
-                <span className="flex items-center gap-1"><Mail className="h-3 w-3" />{RESUME_PROFILE.contact.email}</span>
-                <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{RESUME_PROFILE.contact.location}</span>
-                <a href={RESUME_PROFILE.linkedin} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-primary">
-                  <Linkedin className="h-3 w-3" />LinkedIn
-                </a>
+                {student.email && (
+                  <span className="flex items-center gap-1">
+                    <Mail className="h-3 w-3" />
+                    {student.email}
+                  </span>
+                )}
+                {storedProfile?.resumeAnalysis?.fileName && (
+                  <span className="flex items-center gap-1">
+                    <FileBadge className="h-3 w-3" />
+                    {storedProfile.resumeAnalysis.fileName} (ATS {storedProfile.resumeAnalysis.atsScore}%)
+                  </span>
+                )}
               </div>
             </div>
 
             <div className="grid md:grid-cols-2 gap-6">
               <div>
-                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2"><GraduationCap className="h-4 w-4" /> Education</h4>
+                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                  <GraduationCap className="h-4 w-4" /> Academic Record
+                </h4>
                 <div className="space-y-2">
-                  {RESUME_PROFILE.education.map((e) => (
-                    <div key={e.school} className="text-sm border-l-2 border-primary/40 pl-3">
-                      <p className="font-medium">{e.school}</p>
-                      <p className="text-xs text-muted-foreground">{e.degree} • {e.years}</p>
-                    </div>
-                  ))}
+                  <div className="text-sm border-l-2 border-primary/40 pl-3">
+                    <p className="font-medium">{student.department || "Department Pending"}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Semester {student.semester || "N/A"} • GPA: {student.gpa > 0 ? student.gpa.toFixed(2) : "Pending"}
+                    </p>
+                  </div>
                 </div>
               </div>
 
               <div>
-                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2"><Briefcase className="h-4 w-4" /> Internships</h4>
+                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                  <Briefcase className="h-4 w-4" /> Internships ({student.internshipsCompleted})
+                </h4>
                 <div className="space-y-2">
-                  {RESUME_PROFILE.internships.map((i) => (
-                    <div key={i.role} className="text-sm border-l-2 border-primary/40 pl-3">
-                      <p className="font-medium">{i.role}</p>
-                      <p className="text-xs text-muted-foreground">{i.org} • {i.year}</p>
-                    </div>
-                  ))}
+                  {storedProfile?.internships && storedProfile.internships.length > 0 ? (
+                    storedProfile.internships.map((i, idx) => (
+                      <div key={`${i.role}-${idx}`} className="text-sm border-l-2 border-primary/40 pl-3">
+                        <p className="font-medium">{i.role}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {i.company} {i.duration ? `• ${i.duration}` : ""}
+                        </p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {student.internshipsCompleted > 0
+                        ? `${student.internshipsCompleted} internship(s) recorded on roster. Upload resume for detailed role breakdown.`
+                        : "Pending / No internships recorded yet."}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div>
-                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2"><Rocket className="h-4 w-4" /> Key Projects</h4>
-                <ul className="space-y-1 text-sm">
-                  {RESUME_PROFILE.projects.map((p) => (
-                    <li key={p} className="text-muted-foreground">• {p}</li>
-                  ))}
-                </ul>
+                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                  <Rocket className="h-4 w-4" /> Key Projects ({student.projectsCompleted})
+                </h4>
+                {storedProfile?.projects && storedProfile.projects.length > 0 ? (
+                  <ul className="space-y-1 text-sm">
+                    {storedProfile.projects.map((p, idx) => (
+                      <li key={`${p.title}-${idx}`} className="text-muted-foreground">
+                        • {p.title}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {student.projectsCompleted > 0
+                      ? `${student.projectsCompleted} project(s) recorded on roster. Upload resume to list project titles.`
+                      : "Pending / Add projects via Resume Analyzer or Settings."}
+                  </p>
+                )}
               </div>
 
               <div>
-                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2"><Award className="h-4 w-4" /> Achievements</h4>
-                <ul className="space-y-1 text-sm">
-                  {RESUME_PROFILE.achievements.map((a) => (
-                    <li key={a} className="text-muted-foreground">{a}</li>
-                  ))}
+                <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                  <Award className="h-4 w-4" /> Assessment Readiness
+                </h4>
+                <ul className="space-y-1 text-xs text-muted-foreground">
+                  <li>• Coding Assessment: {student.codingScore > 0 ? `${student.codingScore}%` : "Not Assessed"}</li>
+                  <li>• Quiz Score: {student.quizScore > 0 ? `${student.quizScore}%` : "Not Assessed"}</li>
+                  <li>• Resume ATS Score: {student.resumeScore > 0 ? `${student.resumeScore}%` : "Not Uploaded"}</li>
                 </ul>
               </div>
             </div>
 
             <div>
-              <h4 className="text-sm font-semibold mb-2 flex items-center gap-2"><FileBadge className="h-4 w-4" /> Certifications</h4>
-              <div className="flex flex-wrap gap-2">
-                {RESUME_PROFILE.certifications.map((c) => (
-                  <Badge key={c} variant="secondary" className="text-xs">{c}</Badge>
-                ))}
-              </div>
+              <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                <FileBadge className="h-4 w-4" /> Certifications
+              </h4>
+              {storedProfile?.certifications && storedProfile.certifications.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {storedProfile.certifications.map((c) => (
+                    <Badge key={c} variant="secondary" className="text-xs">
+                      {c}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  No certifications uploaded yet. Sync your resume or complete credentials in Settings.
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>

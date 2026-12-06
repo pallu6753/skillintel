@@ -41,6 +41,55 @@ function computeRisk(attendance: number, gpa: number): "safe" | "moderate" | "at
   return "safe";
 }
 
+interface CsvStudentRow {
+  student_id: string;
+  name: string;
+  email: string;
+  department: string;
+  semester?: string;
+  year_of_study?: string;
+}
+
+interface CsvAcademicRow {
+  student_id: string;
+  attendance?: string;
+  assignment_score?: string;
+  quiz_score?: string;
+  exam_score?: string;
+  gpa?: string;
+}
+
+interface CsvSkillRow {
+  student_id: string;
+  skill_name: string;
+  skill_level?: string;
+}
+
+interface CsvProjectsRow {
+  student_id: string;
+  projects_completed?: string;
+}
+
+interface CsvInternshipsRow {
+  student_id: string;
+  internships_completed?: string;
+}
+
+interface CsvJobRow {
+  student_id: string;
+  coding_score?: string;
+  communication_score?: string;
+  resume_score?: string;
+  job_ready_score?: string;
+}
+
+type SkillLevel = "Beginner" | "Intermediate" | "Advanced";
+
+function normalizeSkillLevel(raw?: string | null): SkillLevel {
+  if (raw === "Advanced" || raw === "Intermediate" || raw === "Beginner") return raw;
+  return "Beginner";
+}
+
 async function loadCsvStudents(): Promise<StudentFull[]> {
   const [studentsCsv, academicCsv, skillsCsv, projectsCsv, internshipsCsv, jobCsv] = await Promise.all([
     fetchCsv("/data/students.csv"),
@@ -51,32 +100,32 @@ async function loadCsvStudents(): Promise<StudentFull[]> {
     fetchCsv("/data/job_readiness.csv"),
   ]);
 
-  const students = parseCSV<any>(studentsCsv);
-  const academic = parseCSV<any>(academicCsv);
-  const skills = parseCSV<any>(skillsCsv);
-  const projects = parseCSV<any>(projectsCsv);
-  const internships = parseCSV<any>(internshipsCsv);
-  const job = parseCSV<any>(jobCsv);
+  const students = parseCSV<CsvStudentRow>(studentsCsv);
+  const academic = parseCSV<CsvAcademicRow>(academicCsv);
+  const skills = parseCSV<CsvSkillRow>(skillsCsv);
+  const projects = parseCSV<CsvProjectsRow>(projectsCsv);
+  const internships = parseCSV<CsvInternshipsRow>(internshipsCsv);
+  const job = parseCSV<CsvJobRow>(jobCsv);
 
   const academicMap = new Map(academic.map((r) => [r.student_id, r]));
   const projectMap = new Map(projects.map((r) => [r.student_id, r]));
   const internMap = new Map(internships.map((r) => [r.student_id, r]));
   const jobMap = new Map(job.map((r) => [r.student_id, r]));
 
-  const skillsByStudent = new Map<string, { name: string; level: "Beginner" | "Intermediate" | "Advanced" }[]>();
+  const skillsByStudent = new Map<string, { name: string; level: SkillLevel }[]>();
   skills.forEach((r) => {
     if (!skillsByStudent.has(r.student_id)) skillsByStudent.set(r.student_id, []);
     skillsByStudent.get(r.student_id)!.push({
       name: r.skill_name,
-      level: (r.skill_level || "Beginner") as any,
+      level: normalizeSkillLevel(r.skill_level),
     });
   });
 
   return students.map((s) => {
-    const a = academicMap.get(s.student_id) || {};
-    const p = projectMap.get(s.student_id) || {};
-    const i = internMap.get(s.student_id) || {};
-    const j = jobMap.get(s.student_id) || {};
+    const a: Partial<CsvAcademicRow> = academicMap.get(s.student_id) ?? {};
+    const p: Partial<CsvProjectsRow> = projectMap.get(s.student_id) ?? {};
+    const i: Partial<CsvInternshipsRow> = internMap.get(s.student_id) ?? {};
+    const j: Partial<CsvJobRow> = jobMap.get(s.student_id) ?? {};
     const attendance = Number(a.attendance ?? 0);
     const gpa = Number(a.gpa ?? 0);
 
@@ -121,22 +170,27 @@ async function loadDbStudents(): Promise<StudentFull[]> {
   const internshipMap = new Map((internshipsRes.data ?? []).map((r) => [r.student_id, r]));
   const jobMap = new Map((jobReadinessRes.data ?? []).map((r) => [r.student_id, r]));
 
-  const skillsByStudent = new Map<string, { name: string; level: "Beginner" | "Intermediate" | "Advanced" }[]>();
-  (studentSkillsRes.data ?? []).forEach((r: any) => {
+  const skillsByStudent = new Map<string, { name: string; level: SkillLevel }[]>();
+  interface DbSkillJoinRow {
+    student_id: string;
+    proficiency?: string | null;
+    skills?: { name?: string | null } | null;
+  }
+  ((studentSkillsRes.data ?? []) as DbSkillJoinRow[]).forEach((r) => {
     if (!skillsByStudent.has(r.student_id)) skillsByStudent.set(r.student_id, []);
     skillsByStudent.get(r.student_id)!.push({
       name: r.skills?.name ?? "Unknown",
-      level: (r.proficiency ?? "Beginner") as any,
+      level: normalizeSkillLevel(r.proficiency),
     });
   });
 
   return profiles.map((p) => {
-    const a: any = academicMap.get(p.id) ?? {};
-    const pr: any = projectMap.get(p.id) ?? {};
-    const i: any = internshipMap.get(p.id) ?? {};
-    const j: any = jobMap.get(p.id) ?? {};
-    const attendance = Number(a.attendance ?? 0);
-    const gpa = Number(a.gpa ?? 0);
+    const a = academicMap.get(p.id);
+    const pr = projectMap.get(p.id);
+    const i = internshipMap.get(p.id);
+    const j = jobMap.get(p.id);
+    const attendance = Number(a?.attendance ?? 0);
+    const gpa = Number(a?.gpa ?? 0);
 
     return {
       id: p.id,
