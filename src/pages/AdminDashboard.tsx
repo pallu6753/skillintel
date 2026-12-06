@@ -10,7 +10,18 @@ import { Input } from "@/components/ui/input";
 import { useDataset } from "@/hooks/use-dataset";
 import { usePlacementStore } from "@/lib/placement-store";
 import { supabase } from "@/integrations/supabase/client";
-import { Users, BarChart3, Brain, Shield, BookOpen, Activity } from "lucide-react";
+import {
+  Users,
+  BarChart3,
+  Brain,
+  Shield,
+  BookOpen,
+  Activity,
+  Database,
+  TrendingUp,
+  Building2,
+  Search,
+} from "lucide-react";
 import { DashboardBanner } from "@/components/DashboardBanner";
 import { AcademicPlacementBridgeCard } from "@/components/AcademicPlacementBridgeCard";
 import {

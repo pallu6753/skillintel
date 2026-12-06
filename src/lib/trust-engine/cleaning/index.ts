@@ -33,7 +33,7 @@ export function cleanAndNormalizeJob(job: RawJobRecord): CleanedJobRecord {
   let normalized_salary_min = job.salary_min;
   let normalized_salary_max = job.salary_max;
   
-  if (job.raw_payload && job.raw_payload.salary_text) {
+  if (job.raw_payload && typeof job.raw_payload.salary_text === 'string') {
      const extracted = parseLpaSalary(job.raw_payload.salary_text);
      if (extracted.min) normalized_salary_min = extracted.min;
      if (extracted.max) normalized_salary_max = extracted.max;

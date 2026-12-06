@@ -33,7 +33,7 @@ import {
 } from "@/lib/integrations/platform-integrations";
 import { canAccessCareerStage, isInstitutionalRole, getDashboardPathForUser } from "@/lib/career-stage";
 import { getNavEntries, isNavSection, type NavEntry } from "@/lib/nav-config";
-import { generateResponse } from "@/lib/copilot-engine";
+import { generateResponse, generateProgressiveCopilotResponse } from "@/lib/copilot-engine";
 import type { StudentFull } from "@/lib/data-loader";
 
 describe("Phase 1-4 Repaired Workflows & Integration Tests", () => {
@@ -449,5 +449,18 @@ describe("Phase 1-4 Repaired Workflows & Integration Tests", () => {
 
     const facultyRosterReply = generateResponse("Show verified student roster", sampleStudent, ["Python", "SQL"], "faculty");
     expect(facultyRosterReply).toContain("SkillIntel Verified Student Roster");
+  });
+
+  it("AI Copilot falls back deterministically when live LLM is unconfigured", async () => {
+    const res = await generateProgressiveCopilotResponse({
+      message: "What is my readiness score?",
+      role: "job_seeker",
+      careerStage: "professional",
+      contextSummary: "Test context",
+      fallbackContent: "Fallback readiness breakdown",
+      allowCloudInvoke: false,
+    });
+    expect(res.mode).toBe("verified_deterministic");
+    expect(res.content).toBe("Fallback readiness breakdown");
   });
 });

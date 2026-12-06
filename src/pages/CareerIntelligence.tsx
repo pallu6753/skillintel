@@ -753,25 +753,31 @@ export default function CareerIntelligence() {
                                       </div>
                                     )}
 
-                                    {res && (
+                                    {res && (res.youtube[0]?.url || res.docs[0]?.url) && (
                                       <div className="flex items-center gap-2 pt-1">
-                                        <a
-                                          href={res.youtube}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="text-[11px] text-red-600 hover:underline flex items-center gap-1"
-                                        >
-                                          <Youtube className="h-3 w-3" /> Video Tutorial
-                                        </a>
-                                        <span className="text-muted-foreground">•</span>
-                                        <a
-                                          href={res.documentation}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="text-[11px] text-primary hover:underline flex items-center gap-1"
-                                        >
-                                          <BookOpen className="h-3 w-3" /> Official Docs
-                                        </a>
+                                        {res.youtube[0]?.url && (
+                                          <a
+                                            href={res.youtube[0].url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="text-[11px] text-red-600 hover:underline flex items-center gap-1"
+                                          >
+                                            <Youtube className="h-3 w-3" /> Video Tutorial
+                                          </a>
+                                        )}
+                                        {res.youtube[0]?.url && res.docs[0]?.url && (
+                                          <span className="text-muted-foreground">•</span>
+                                        )}
+                                        {res.docs[0]?.url && (
+                                          <a
+                                            href={res.docs[0].url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="text-[11px] text-primary hover:underline flex items-center gap-1"
+                                          >
+                                            <BookOpen className="h-3 w-3" /> Official Docs
+                                          </a>
+                                        )}
                                       </div>
                                     )}
                                   </div>

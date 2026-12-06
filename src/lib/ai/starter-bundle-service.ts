@@ -41,7 +41,7 @@ export interface CuratedCodingProblem {
   visible_test_cases: unknown[];
   expected_time_complexity: string;
   expected_space_complexity: string;
-  starter_code: { python?: string; javascript?: string };
+  starter_code: { python?: string; javascript?: string; sql?: string };
   editorial_summary: string;
   source_type: string;
 }

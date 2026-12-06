@@ -339,6 +339,7 @@ export async function saveStudentProfile(profile: StudentProfileData): Promise<v
       if (isCloudUuid) {
         await supabase.from("profiles").upsert({
           id: targetId,
+          user_id: profile.userId,
           full_name: profile.name,
           department: profile.department,
           semester: profile.semester,

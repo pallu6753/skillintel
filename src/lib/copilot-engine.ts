@@ -17,6 +17,97 @@ import {
   calculateProfessionalReadiness,
 } from "./readiness-engines";
 import { discoverJobsForCareerProfile } from "./job-discovery/matching-engine";
+import { supabase } from "@/integrations/supabase/client";
+
+export type CopilotEngineMode = "live_llm" | "verified_deterministic";
+
+export interface ProgressiveCopilotResult {
+  content: string;
+  mode: CopilotEngineMode;
+  provider?: string;
+}
+
+export interface ProgressiveCopilotParams {
+  message: string;
+  role: string;
+  careerStage?: string | null;
+  contextSummary: string;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
+  fallbackContent: string;
+  allowCloudInvoke?: boolean;
+}
+
+/**
+ * Progressively upgrades AI Copilot replies to a configured live LLM endpoint or
+ * Supabase Edge Function (`ai-copilot`), automatically falling back to the verified
+ * deterministic SkillIntel response when offline or unconfigured.
+ */
+export async function generateProgressiveCopilotResponse(
+  params: ProgressiveCopilotParams
+): Promise<ProgressiveCopilotResult> {
+  const customEndpoint = import.meta.env.VITE_COPILOT_LLM_ENDPOINT as string | undefined;
+  const isOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+
+  if (!isOnline) {
+    return { content: params.fallbackContent, mode: "verified_deterministic" };
+  }
+
+  const payload = {
+    message: params.message,
+    role: params.role,
+    careerStage: params.careerStage ?? null,
+    contextSummary: params.contextSummary,
+    history: params.history ?? [],
+  };
+
+  if (customEndpoint) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(customEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = (await res.json()) as { reply?: string; provider?: string };
+        if (data?.reply && data.reply.trim().length > 0) {
+          return {
+            content: data.reply.trim(),
+            mode: "live_llm",
+            provider: data.provider || "configured-llm",
+          };
+        }
+      }
+    } catch {
+      // Fall back cleanly to deterministic SkillIntel engine
+    }
+  }
+
+  if (params.allowCloudInvoke) {
+    try {
+      const invokePromise = supabase.functions.invoke("ai-copilot", { body: payload });
+      const timeoutPromise = new Promise<{ data: null; error: Error }>((resolve) =>
+        setTimeout(() => resolve({ data: null, error: new Error("timeout") }), 2500)
+      );
+      const { data, error } = await Promise.race([invokePromise, timeoutPromise]);
+      const typed = data as { reply?: string; provider?: string } | null;
+      if (!error && typed?.reply && typed.reply.trim().length > 0) {
+        return {
+          content: typed.reply.trim(),
+          mode: "live_llm",
+          provider: typed.provider || "supabase-ai-copilot",
+        };
+      }
+    } catch {
+      // Fall back cleanly to deterministic SkillIntel engine
+    }
+  }
+
+  return { content: params.fallbackContent, mode: "verified_deterministic" };
+}
 
 export interface CopilotMessage {
   id: string;

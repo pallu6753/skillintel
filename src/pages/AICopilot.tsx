@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, lazy, Suspense } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { useAuth } from "@/lib/auth-context";
 import {
   generateResponse,
   generateStageAwareResponse,
+  generateProgressiveCopilotResponse,
+  type CopilotEngineMode,
   CopilotMessage,
 } from "@/lib/copilot-engine";
 import {
@@ -18,7 +20,8 @@ import {
 } from "@/lib/profile/career-profile-service";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Bot, Send, User, Sparkles, Brain, Target, BookOpen, FileText, TrendingUp, Search, Mic, Code2 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+
+const LazyMarkdown = lazy(() => import("react-markdown"));
 
 const studentQuickPrompts = [
   { label: "Academic & GPA tips", prompt: "How can I improve my GPA and academic score?", icon: BookOpen },
@@ -68,6 +71,7 @@ export default function AICopilot() {
 
   const [careerProfile, setCareerProfile] = useState<CareerProfileRecord | null>(null);
   const [messages, setMessages] = useState<CopilotMessage[]>([]);
+  const [engineMode, setEngineMode] = useState<CopilotEngineMode>("verified_deterministic");
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -100,7 +104,7 @@ export default function AICopilot() {
     const activePrompts =
       careerStage === "professional" ? professionalQuickPrompts : fresherQuickPrompts;
 
-    const handleStageSend = (text?: string) => {
+    const handleStageSend = async (text?: string) => {
       const msg = (text || input).trim();
       if (!msg) return;
       const userMsg: CopilotMessage = {
@@ -109,22 +113,39 @@ export default function AICopilot() {
         content: msg,
         timestamp: new Date(),
       };
+      const nextHistory = [...messages, userMsg].map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
       setMessages((prev) => [...prev, userMsg]);
       setInput("");
       setIsTyping(true);
-      setTimeout(() => {
-        const response = generateStageAwareResponse(msg, careerProfile);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `msg-${Date.now()}-resp`,
-            role: "assistant",
-            content: response,
-            timestamp: new Date(),
-          },
-        ]);
-        setIsTyping(false);
-      }, 300);
+
+      const fallback = generateStageAwareResponse(msg, careerProfile);
+      const allowCloudInvoke = Boolean(
+        user && !user.id.startsWith("demo-") && !user.id.startsWith("offline-")
+      );
+      const result = await generateProgressiveCopilotResponse({
+        message: msg,
+        role: user?.role || "job_seeker",
+        careerStage,
+        contextSummary: `Candidate: ${careerProfile.fullName}, Stage: ${careerStage}, Skills: ${careerProfile.technicalSkills.join(", ") || "None"}, Experience: ${careerProfile.totalExperienceYears} yrs, ATS: ${careerProfile.atsScore ?? "Pending"}`,
+        history: nextHistory,
+        fallbackContent: fallback,
+        allowCloudInvoke,
+      });
+
+      setEngineMode(result.mode);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}-resp`,
+          role: "assistant",
+          content: result.content,
+          timestamp: new Date(),
+        },
+      ]);
+      setIsTyping(false);
     };
 
     return (
@@ -144,7 +165,8 @@ export default function AICopilot() {
             </div>
             <Badge variant="secondary" className="ml-auto">
               <Sparkles className="h-3 w-3 mr-1" />{" "}
-              {careerStage === "professional" ? "Professional Stage" : "Fresher Stage"}
+              {careerStage === "professional" ? "Professional Stage" : "Fresher Stage"} •{" "}
+              {engineMode === "live_llm" ? "Live LLM" : "Verified Engine"}
             </Badge>
           </div>
 
@@ -192,7 +214,9 @@ export default function AICopilot() {
                       >
                         {msg.role === "assistant" ? (
                           <div className="prose prose-sm dark:prose-invert max-w-none">
-                            <ReactMarkdown>{msg.content}</ReactMarkdown>
+                            <Suspense fallback={<p className="whitespace-pre-wrap text-sm">{msg.content}</p>}>
+                              <LazyMarkdown>{msg.content}</LazyMarkdown>
+                            </Suspense>
                           </div>
                         ) : (
                           msg.content
@@ -255,7 +279,7 @@ export default function AICopilot() {
     );
   }
 
-  const handleSend = (text?: string) => {
+  const handleSend = async (text?: string) => {
     const msg = (text || input).trim();
     if (!msg) return;
 
@@ -265,23 +289,38 @@ export default function AICopilot() {
       content: msg,
       timestamp: new Date(),
     };
+    const nextHistory = [...messages, userMsg].map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
 
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setIsTyping(true);
 
-    // Simulate typing delay
-    setTimeout(() => {
-      const response = generateResponse(msg, student, data.skills, user?.role);
-      const assistantMsg: CopilotMessage = {
-        id: `msg-${Date.now()}-resp`,
-        role: "assistant",
-        content: response,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-      setIsTyping(false);
-    }, 600 + Math.random() * 800);
+    const fallback = generateResponse(msg, student, data.skills, user?.role);
+    const allowCloudInvoke = Boolean(
+      user && !user.id.startsWith("demo-") && !user.id.startsWith("offline-")
+    );
+    const result = await generateProgressiveCopilotResponse({
+      message: msg,
+      role: user?.role || "student",
+      careerStage: user?.careerStage ?? "student",
+      contextSummary: `Student: ${student.name}, Dept: ${student.department}, GPA: ${student.gpa || "Pending"}, Attendance: ${student.attendance || "Pending"}%, Skills: ${student.skills.map((s) => s.name).join(", ") || "None"}`,
+      history: nextHistory,
+      fallbackContent: fallback,
+      allowCloudInvoke,
+    });
+
+    setEngineMode(result.mode);
+    const assistantMsg: CopilotMessage = {
+      id: `msg-${Date.now()}-resp`,
+      role: "assistant",
+      content: result.content,
+      timestamp: new Date(),
+    };
+    setMessages((prev) => [...prev, assistantMsg]);
+    setIsTyping(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -311,7 +350,8 @@ export default function AICopilot() {
             </p>
           </div>
           <Badge variant="secondary" className="ml-auto">
-            <Sparkles className="h-3 w-3 mr-1" /> AI Powered
+            <Sparkles className="h-3 w-3 mr-1" />{" "}
+            {engineMode === "live_llm" ? "Live LLM Connected" : "Verified AI Engine"}
           </Badge>
         </div>
 
@@ -363,7 +403,9 @@ export default function AICopilot() {
                     >
                       {msg.role === "assistant" ? (
                         <div className="prose prose-sm dark:prose-invert max-w-none [&_a]:text-primary [&_a]:underline [&_table]:text-xs">
-                          <ReactMarkdown>{msg.content}</ReactMarkdown>
+                          <Suspense fallback={<p className="whitespace-pre-wrap text-sm">{msg.content}</p>}>
+                            <LazyMarkdown>{msg.content}</LazyMarkdown>
+                          </Suspense>
                         </div>
                       ) : (
                         <p className="text-sm">{msg.content}</p>

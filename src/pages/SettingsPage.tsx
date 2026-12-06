@@ -7,10 +7,11 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/integrations/supabase/client";
+import { checkSupabaseHealth, type SupabaseHealthReport } from "@/integrations/supabase/health";
 import { CAREER_STAGE_LABELS, resolveCareerStage } from "@/lib/career-stage";
 import { getStudentProfile, saveStudentProfile } from "@/lib/profile/student-profile-service";
 import { loadCareerProfile, saveCareerProfile } from "@/lib/profile/career-profile-service";
-import { Settings, Save } from "lucide-react";
+import { Settings, Save, RefreshCw } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "react-router-dom";
@@ -22,6 +23,15 @@ export default function SettingsPage() {
   const [location, setLocation] = useState("");
   const [headline, setHeadline] = useState("");
   const [saving, setSaving] = useState(false);
+  const [health, setHealth] = useState<SupabaseHealthReport | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+
+  const runHealthCheck = async () => {
+    setCheckingHealth(true);
+    const report = await checkSupabaseHealth();
+    setHealth(report);
+    setCheckingHealth(false);
+  };
 
   const effectiveStage = resolveCareerStage(user);
   const isJobSeeker = user?.role === "job_seeker";
@@ -195,15 +205,38 @@ export default function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="font-display text-lg">Platform Configuration</CardTitle></CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle className="font-display text-lg">Platform Configuration</CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1.5"
+              onClick={runHealthCheck}
+              disabled={checkingHealth}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${checkingHealth ? "animate-spin" : ""}`} />
+              Check Cloud Sync
+            </Button>
+          </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p><span className="text-muted-foreground">Platform:</span> SkillIntel Unified Career Intelligence</p>
-            <p>
-              <span className="text-muted-foreground">Session Mode:</span>{" "}
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground">Session Mode:</span>
               <Badge variant="outline" className="text-xs">
                 {isOfflineSession ? "Local / Offline Demo Persistence" : "Supabase Cloud Sync"}
               </Badge>
-            </p>
+            </div>
+            {health && (
+              <div className="rounded-lg border p-3 bg-muted/30 space-y-1 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">Cloud Diagnostic:</span>
+                  <Badge variant={health.reachable ? "default" : "secondary"} className="text-[10px]">
+                    {health.statusLabel}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground">{health.detail}</p>
+              </div>
+            )}
             <p><span className="text-muted-foreground">Auth Roles:</span> student, faculty, placement, admin, job_seeker</p>
             <p><span className="text-muted-foreground">Career Stages:</span> Student, Fresher, Working Professional</p>
           </CardContent>

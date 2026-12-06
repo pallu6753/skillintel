@@ -2,20 +2,15 @@ import { Database, Json } from "./types";
 
 type GenericRowPayload = Record<string, Json | string | number | boolean | string[] | null | undefined>;
 
+type DataSourceRow = Database["public"]["Tables"]["data_sources"]["Row"];
+
 export type TrustEngineDatabase = Database & {
   public: {
     Tables: Database["public"]["Tables"] & {
       data_sources: {
-        Row: {
-          id: string;
-          name: string;
-          url: string | null;
-          reliability_score: number;
-          type: string;
-          created_at: string;
-        };
-        Insert: Partial<TrustEngineDatabase["public"]["Tables"]["data_sources"]["Row"]> & GenericRowPayload;
-        Update: Partial<TrustEngineDatabase["public"]["Tables"]["data_sources"]["Row"]> & GenericRowPayload;
+        Row: DataSourceRow;
+        Insert: Partial<DataSourceRow> & GenericRowPayload;
+        Update: Partial<DataSourceRow> & GenericRowPayload;
         Relationships: [];
       };
       raw_job_records: {

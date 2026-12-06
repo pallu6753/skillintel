@@ -10,6 +10,7 @@
 import type { StudentFull } from "@/lib/data-loader";
 import { predictJobReadiness, type JobReadinessResult, type ReadinessFactor } from "@/lib/career-engine";
 import type { CareerProfileRecord } from "@/lib/profile/career-profile-service";
+import type { CareerStage } from "@/lib/career-stage";
 
 export interface StageReadinessFactor {
   name: string;

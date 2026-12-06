@@ -843,6 +843,654 @@ export type Database = {
           },
         ]
       }
+      application_answers: {
+        Row: {
+          application_id: string
+          approved: boolean | null
+          created_at: string
+          final_answer: string | null
+          id: string
+          question: string
+          suggested_answer: string | null
+        }
+        Insert: {
+          application_id: string
+          approved?: boolean | null
+          created_at?: string
+          final_answer?: string | null
+          id?: string
+          question: string
+          suggested_answer?: string | null
+        }
+        Update: {
+          application_id?: string
+          approved?: boolean | null
+          created_at?: string
+          final_answer?: string | null
+          id?: string
+          question?: string
+          suggested_answer?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_answers_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      application_events: {
+        Row: {
+          application_id: string
+          event_time: string
+          event_type: string
+          id: string
+          metadata: Json | null
+          notes: string | null
+          source: string
+        }
+        Insert: {
+          application_id: string
+          event_time?: string
+          event_type: string
+          id?: string
+          metadata?: Json | null
+          notes?: string | null
+          source: string
+        }
+        Update: {
+          application_id?: string
+          event_time?: string
+          event_type?: string
+          id?: string
+          metadata?: Json | null
+          notes?: string | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_events_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      application_evidence: {
+        Row: {
+          application_id: string
+          application_url: string | null
+          confirmation_id: string | null
+          confirmation_text: string | null
+          created_at: string
+          evidence_type: string
+          id: string
+          metadata: Json | null
+          source: string | null
+        }
+        Insert: {
+          application_id: string
+          application_url?: string | null
+          confirmation_id?: string | null
+          confirmation_text?: string | null
+          created_at?: string
+          evidence_type: string
+          id?: string
+          metadata?: Json | null
+          source?: string | null
+        }
+        Update: {
+          application_id?: string
+          application_url?: string | null
+          confirmation_id?: string | null
+          confirmation_text?: string | null
+          created_at?: string
+          evidence_type?: string
+          id?: string
+          metadata?: Json | null
+          source?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_evidence_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      application_sessions: {
+        Row: {
+          application_id: string
+          created_at: string
+          current_step: string | null
+          id: string
+          last_activity: string
+          metadata: Json | null
+          state: string
+          updated_at: string
+        }
+        Insert: {
+          application_id: string
+          created_at?: string
+          current_step?: string | null
+          id?: string
+          last_activity?: string
+          metadata?: Json | null
+          state?: string
+          updated_at?: string
+        }
+        Update: {
+          application_id?: string
+          created_at?: string
+          current_step?: string | null
+          id?: string
+          last_activity?: string
+          metadata?: Json | null
+          state?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_sessions_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      applications: {
+        Row: {
+          application_url: string | null
+          created_at: string
+          eligibility_status: string | null
+          id: string
+          job_id: string
+          match_score: number | null
+          opportunity_score: number | null
+          readiness_score: number | null
+          resume_version_id: string | null
+          status: string
+          submission_status: string | null
+          submitted_at: string | null
+          trust_score: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          application_url?: string | null
+          created_at?: string
+          eligibility_status?: string | null
+          id?: string
+          job_id: string
+          match_score?: number | null
+          opportunity_score?: number | null
+          readiness_score?: number | null
+          resume_version_id?: string | null
+          status?: string
+          submission_status?: string | null
+          submitted_at?: string | null
+          trust_score?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          application_url?: string | null
+          created_at?: string
+          eligibility_status?: string | null
+          id?: string
+          job_id?: string
+          match_score?: number | null
+          opportunity_score?: number | null
+          readiness_score?: number | null
+          resume_version_id?: string | null
+          status?: string
+          submission_status?: string | null
+          submitted_at?: string | null
+          trust_score?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "applications_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_resume_version_id_fkey"
+            columns: ["resume_version_id"]
+            isOneToOne: false
+            referencedRelation: "resume_versions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      data_sources: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          reliability_score: number
+          type: string
+          url: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          reliability_score?: number
+          type: string
+          url?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          reliability_score?: number
+          type?: string
+          url?: string | null
+        }
+        Relationships: []
+      }
+      job_anomalies: {
+        Row: {
+          anomaly_type: string
+          detected_at: string
+          expected_range: Json | null
+          id: string
+          job_id: string | null
+          metric_value: number | null
+          severity: string
+        }
+        Insert: {
+          anomaly_type: string
+          detected_at?: string
+          expected_range?: Json | null
+          id?: string
+          job_id?: string | null
+          metric_value?: number | null
+          severity: string
+        }
+        Update: {
+          anomaly_type?: string
+          detected_at?: string
+          expected_range?: Json | null
+          id?: string
+          job_id?: string | null
+          metric_value?: number | null
+          severity?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_anomalies_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_cleaning_results: {
+        Row: {
+          cleaned_at: string
+          cleaned_company: string | null
+          cleaned_location: string | null
+          cleaned_skills: string[] | null
+          cleaned_title: string | null
+          job_id: string
+          normalized_experience_max: number | null
+          normalized_experience_min: number | null
+          normalized_salary_max: number | null
+          normalized_salary_min: number | null
+          processed_at: string | null
+        }
+        Insert: {
+          cleaned_at?: string
+          cleaned_company?: string | null
+          cleaned_location?: string | null
+          cleaned_skills?: string[] | null
+          cleaned_title?: string | null
+          job_id: string
+          normalized_experience_max?: number | null
+          normalized_experience_min?: number | null
+          normalized_salary_max?: number | null
+          normalized_salary_min?: number | null
+          processed_at?: string | null
+        }
+        Update: {
+          cleaned_at?: string
+          cleaned_company?: string | null
+          cleaned_location?: string | null
+          cleaned_skills?: string[] | null
+          cleaned_title?: string | null
+          job_id?: string
+          normalized_experience_max?: number | null
+          normalized_experience_min?: number | null
+          normalized_salary_max?: number | null
+          normalized_salary_min?: number | null
+          processed_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_cleaning_results_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_duplicates: {
+        Row: {
+          canonical_job_id: string | null
+          checked_at: string | null
+          detected_at: string
+          duplicate_confidence: number | null
+          duplicate_score: number
+          id: string
+          is_duplicate: boolean | null
+          job_id: string | null
+          job_id_1: string | null
+          job_id_2: string | null
+          resolved_canonical_id: string | null
+          status: string
+        }
+        Insert: {
+          canonical_job_id?: string | null
+          checked_at?: string | null
+          detected_at?: string
+          duplicate_confidence?: number | null
+          duplicate_score?: number
+          id?: string
+          is_duplicate?: boolean | null
+          job_id?: string | null
+          job_id_1?: string | null
+          job_id_2?: string | null
+          resolved_canonical_id?: string | null
+          status?: string
+        }
+        Update: {
+          canonical_job_id?: string | null
+          checked_at?: string | null
+          detected_at?: string
+          duplicate_confidence?: number | null
+          duplicate_score?: number
+          id?: string
+          is_duplicate?: boolean | null
+          job_id?: string | null
+          job_id_1?: string | null
+          job_id_2?: string | null
+          resolved_canonical_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_duplicates_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_duplicates_job_id_1_fkey"
+            columns: ["job_id_1"]
+            isOneToOne: false
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_evidence: {
+        Row: {
+          confidence_boost: number | null
+          evidence_source: string | null
+          evidence_url: string | null
+          found_at: string
+          id: string
+          job_id: string | null
+        }
+        Insert: {
+          confidence_boost?: number | null
+          evidence_source?: string | null
+          evidence_url?: string | null
+          found_at?: string
+          id?: string
+          job_id?: string | null
+        }
+        Update: {
+          confidence_boost?: number | null
+          evidence_source?: string | null
+          evidence_url?: string | null
+          found_at?: string
+          id?: string
+          job_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_evidence_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_quality_scores: {
+        Row: {
+          anomaly_score: number
+          calculated_at: string | null
+          completeness_score: number
+          consistency_score: number
+          duplicate_score: number
+          evidence_score: number
+          final_trust_score: number
+          freshness_score: number
+          job_id: string
+          last_verified_at: string
+          source_score: number
+          verification_status: string
+        }
+        Insert: {
+          anomaly_score?: number
+          calculated_at?: string | null
+          completeness_score?: number
+          consistency_score?: number
+          duplicate_score?: number
+          evidence_score?: number
+          final_trust_score?: number
+          freshness_score?: number
+          job_id: string
+          last_verified_at?: string
+          source_score?: number
+          verification_status?: string
+        }
+        Update: {
+          anomaly_score?: number
+          calculated_at?: string | null
+          completeness_score?: number
+          consistency_score?: number
+          duplicate_score?: number
+          evidence_score?: number
+          final_trust_score?: number
+          freshness_score?: number
+          job_id?: string
+          last_verified_at?: string
+          source_score?: number
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_quality_scores_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_validation_results: {
+        Row: {
+          is_valid: boolean | null
+          issues: Json | null
+          job_id: string
+          processed_at: string | null
+          status: string
+          validated_at: string
+          validation_errors: Json | null
+        }
+        Insert: {
+          is_valid?: boolean | null
+          issues?: Json | null
+          job_id: string
+          processed_at?: string | null
+          status?: string
+          validated_at?: string
+          validation_errors?: Json | null
+        }
+        Update: {
+          is_valid?: boolean | null
+          issues?: Json | null
+          job_id?: string
+          processed_at?: string | null
+          status?: string
+          validated_at?: string
+          validation_errors?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_validation_results_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "raw_job_records"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      raw_job_records: {
+        Row: {
+          collected_at: string
+          company: string | null
+          currency: string | null
+          date_posted: string | null
+          experience_max: number | null
+          experience_min: number | null
+          id: string
+          ingestion_status: string | null
+          location: string | null
+          raw_payload: Json | null
+          raw_skills: string[] | null
+          salary_max: number | null
+          salary_min: number | null
+          source_id: string | null
+          source_url: string | null
+          title: string
+        }
+        Insert: {
+          collected_at?: string
+          company?: string | null
+          currency?: string | null
+          date_posted?: string | null
+          experience_max?: number | null
+          experience_min?: number | null
+          id?: string
+          ingestion_status?: string | null
+          location?: string | null
+          raw_payload?: Json | null
+          raw_skills?: string[] | null
+          salary_max?: number | null
+          salary_min?: number | null
+          source_id?: string | null
+          source_url?: string | null
+          title: string
+        }
+        Update: {
+          collected_at?: string
+          company?: string | null
+          currency?: string | null
+          date_posted?: string | null
+          experience_max?: number | null
+          experience_min?: number | null
+          id?: string
+          ingestion_status?: string | null
+          location?: string | null
+          raw_payload?: Json | null
+          raw_skills?: string[] | null
+          salary_max?: number | null
+          salary_min?: number | null
+          source_id?: string | null
+          source_url?: string | null
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "raw_job_records_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "data_sources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      resume_versions: {
+        Row: {
+          content: Json
+          created_at: string
+          id: string
+          job_id: string | null
+          user_id: string
+          version_name: string
+        }
+        Insert: {
+          content?: Json
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          user_id: string
+          version_name: string
+        }
+        Update: {
+          content?: Json
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          user_id?: string
+          version_name?: string
+        }
+        Relationships: []
+      }
+      skill_aliases: {
+        Row: {
+          canonical_name: string
+          id: string
+          name: string
+        }
+        Insert: {
+          canonical_name: string
+          id?: string
+          name: string
+        }
+        Update: {
+          canonical_name?: string
+          id?: string
+          name?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
@@ -863,7 +1511,28 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      trusted_jobs: {
+        Row: {
+          collected_at: string | null
+          company: string | null
+          currency: string | null
+          date_posted: string | null
+          experience_max: number | null
+          experience_min: number | null
+          id: string | null
+          last_verified_at: string | null
+          location: string | null
+          salary_max: number | null
+          salary_min: number | null
+          skills: string[] | null
+          source_name: string | null
+          source_url: string | null
+          title: string | null
+          trust_score: number | null
+          verification_status: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       assign_role_on_signup: {
